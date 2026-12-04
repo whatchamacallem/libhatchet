@@ -7,6 +7,7 @@
 /// O(n) radix sort for 32-bit-or-smaller scalar keys.
 
 #include "libhatchet.h"
+#include "hxallocator.hpp"
 
 // HX_USE_MACROS_WITH_MODULE allows including macros alongside the module.
 #if HX_USE_MACROS_WITH_MODULE
@@ -153,5 +154,22 @@ void hxradix_sort11(hxradix_sort_key<key_t_, value_t_>* begin_,
 	hxradix_sort_void11(reinterpret_cast<hxradix_sort_key_void*>(begin_),
 		reinterpret_cast<hxradix_sort_key_void*>(end_), allocator_);
 }
+
+#if HX_USE_CHECKED_ITERATORS
+// With raw pointer iterators the overloads above already apply.
+/// `hxradix_sort` - Overload for `hxvector`/`hxarray` iterators.
+template<typename key_t_, typename value_t_> hxattr_hot
+hxattr_unsafe void hxradix_sort(hxarray_iterator_<hxradix_sort_key<key_t_, value_t_> > begin_,
+		hxarray_iterator_<hxradix_sort_key<key_t_, value_t_> > end_, hxslab_allocator_t allocator_) {
+	hxradix_sort(begin_.get(), end_.get(), allocator_);
+}
+
+/// `hxradix_sort11` - Overload for `hxvector`/`hxarray` iterators.
+template<typename key_t_, typename value_t_> hxattr_hot
+hxattr_unsafe void hxradix_sort11(hxarray_iterator_<hxradix_sort_key<key_t_, value_t_> > begin_,
+		hxarray_iterator_<hxradix_sort_key<key_t_, value_t_> > end_, hxslab_allocator_t allocator_) {
+	hxradix_sort11(begin_.get(), end_.get(), allocator_);
+}
+#endif
 
 HX_NS_END_

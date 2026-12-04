@@ -31,7 +31,7 @@ HX_NS_BEGIN_
 /// `T::operator=(T&&)` are used. The `less` callable defines the less-than
 /// ordering relationship. Requires a `random-iterator`.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 void hxinsertion_sort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 	// Address sanitizer: Avoids adding 1 to null iterators.
 	if(begin_ == end_) { return; }
@@ -53,7 +53,7 @@ void hxinsertion_sort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_
 /// the range `[begin, end)` that uses `hxkey_less`. Requires a
 /// `random-iterator`.
 template<hxsorted_iterator_concept_ iterator_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 void hxinsertion_sort(iterator_t_ begin_, iterator_t_ end_) {
 	hxinsertion_sort<iterator_t_>(begin_, end_, hxkey_less_t<decltype(*begin_)>{});
 }
@@ -62,7 +62,7 @@ void hxinsertion_sort(iterator_t_ begin_, iterator_t_ end_) {
 /// heapsort algorithm. The `less` callable defines the less-than ordering
 /// relationship. Requires a `random-iterator`.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 void hxheapsort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 	// This is the cutoff checked entry point and is well defined for null in C++
 	// not C.
@@ -76,7 +76,7 @@ void hxheapsort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 /// `hxheapsort` (specialization) - An overload of `hxheapsort` over the range
 /// `[begin, end)` that uses `hxkey_less`. Requires a `random-iterator`.
 template<hxsorted_iterator_concept_ iterator_t_>
-hxinline hxconstexpr void hxheapsort(iterator_t_ begin_, iterator_t_ end_) {
+hxattr_unsafe hxinline hxconstexpr void hxheapsort(iterator_t_ begin_, iterator_t_ end_) {
 	// This is the cutoff checked entry point and is well defined for null in C++
 	// not C.
 	if((end_ - begin_) <= hxdetail_::hxheapsort_cutoff_) {
@@ -92,14 +92,14 @@ hxinline hxconstexpr void hxheapsort(iterator_t_ begin_, iterator_t_ end_) {
 /// intended for sorting large numbers of small objects. Requires a
 /// `random-iterator`.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-hxinline hxconstexpr void hxsort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
+hxattr_unsafe hxinline hxconstexpr void hxsort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 	const hxsize_t size_ = end_ - begin_;
 	hxdetail_::hxintro_sort_<iterator_t_>(begin_, end_, less_,
 		size_ > 0 ? 2 * hxlog2i(static_cast<uint32_t>(size_)) : 0);
 }
 
 template<hxsorted_iterator_concept_ iterator_t_>
-hxinline hxconstexpr void hxsort(iterator_t_ begin_, iterator_t_ end_) {
+hxattr_unsafe hxinline hxconstexpr void hxsort(iterator_t_ begin_, iterator_t_ end_) {
 	const hxsize_t size_ = end_ - begin_;
 	hxdetail_::hxintro_sort_<iterator_t_>(begin_, end_, hxkey_less_t<decltype(*begin_)>{},
 		size_ > 0 ? 2 * hxlog2i(static_cast<uint32_t>(size_)) : 0);

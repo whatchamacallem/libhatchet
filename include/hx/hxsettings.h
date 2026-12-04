@@ -58,6 +58,15 @@
 /// pthreads and `0` is for no threading.
 #define HX_USE_THREADS 11
 
+/// `HX_USE_SAFE_CXX` - `1` when compiled by Safe C++ (`-fsafe-cxx`, `safec++`),
+/// which checks memory safety; `0` otherwise.
+#define HX_USE_SAFE_CXX 0
+
+/// `HX_USE_CHECKED_ITERATORS` - `1` makes `hxarray` and `hxvector` iterators a
+/// class that traps on a dereference outside the elements; `0` (the default)
+/// keeps raw pointers. Always `1` under Safe C++.
+#define HX_USE_CHECKED_ITERATORS 0
+
 /// `HX_USE_STD_LIB`: Indicates whether libstdc++/libc++ are present. Set
 /// `-DHX_USE_STD_LIB=0` to signal the C++ standard library is not in use. The
 /// C++ standard library is not detected automatically because that depends on
@@ -124,6 +133,28 @@
 /// the `inline` keyword.
 #define hxinline inline
 
+/// `hxattr_lifetimebound` - The returned reference, pointer or iterator points
+/// into this object (or into the marked argument). Safe C++ ends it when the
+/// object changes or dies.
+#define hxattr_lifetimebound
+
+/// `hxattr_owner` - A class that owns its elements, like `std::vector`. Safe
+/// C++ treats references into it as borrows of it.
+#define hxattr_owner(...)
+
+/// `hxattr_unsafe` - Code Safe C++ does not check: container internals that
+/// touch raw storage. Audited by hand, like the inside of libc++.
+#define hxattr_unsafe
+
+/// `hxattr_view` - A class that borrows elements it does not own, like
+/// `std::span` or an iterator.
+#define hxattr_view(...)
+
+/// `hxattr_view_lifetimebound` - `hxattr_lifetimebound` on iterators and
+/// range algorithms. Only Safe C++ ties the result to the named range; plain
+/// clang's -Wdangling would blame the temporary.
+#define hxattr_view_lifetimebound
+
 // -- Target settings for MSVC -------------------------------------------------
 // MSVC doesn't support C++'s feature test macros very well.
 #elif defined _MSC_VER
@@ -168,12 +199,112 @@
 // #define hxattr_weak __declspec(selectany) is not used as MSVC treats all
 // library objects as weak.
 #define hxattr_weak
+#define hxattr_lifetimebound
+#define hxattr_owner(...)
+#define hxattr_unsafe
+#define hxattr_view(...)
+#define hxattr_view_lifetimebound
 
 #if HX_USE_INLINING_ATTR
 #define hxinline inline __forceinline
 #else
 #define hxinline inline
 #endif
+
+// -- Target settings for Safe C++ ---------------------------------------------
+// Clang with -fsafe-cxx (safec++, https://github.com/safe-c-project/safe-c). The
+// Clang/GCC settings plus attributes its memory safety checker reads.
+#elif defined __SAFE_CXX__
+
+// hxthreads.hpp should work in C++11 with pthread.h. _POSIX_THREADS is the
+// correct way to observe the -pthread compiler flag.
+#if !defined HX_USE_THREADS
+#if __has_include(<threads.h>)
+#define HX_USE_THREADS 11
+#elif defined _POSIX_THREADS
+#define HX_USE_THREADS 1
+#else
+#define HX_USE_THREADS 0
+#endif
+#endif
+
+#if !defined HX_USE_STD_LIB
+#define HX_USE_STD_LIB 1
+#elif !(HX_USE_STD_LIB) && !defined HX_SKIP_LIBCXX_CHECK && __has_include(<new>)
+#error Use -nostdinc++ to use the C headers instead of the C++ ones.
+#endif
+
+// HX_USE_SIGTRAP is not always defined like the other HX_USE_* macros.
+#if !defined HX_USE_SIGTRAP && defined __has_builtin && __has_builtin(__builtin_debugtrap)
+#define hxbreakpoint() (__builtin_debugtrap(),true)
+#else
+#define hxbreakpoint() (raise(SIGTRAP),true)
+#endif
+
+#define hxrestrict __restrict
+
+// hxattr_allocator - Collection of attributes for allocators.
+#if defined __clang__
+#define hxattr_allocator(...) \
+	__attribute__((returns_nonnull)) __attribute__((warn_unused_result))
+#elif __GNUC__ >= 11
+#define hxattr_allocator(...) __attribute__((malloc(__VA_ARGS__))) \
+	__attribute__((returns_nonnull)) __attribute__((warn_unused_result))
+#else
+#define hxattr_allocator(...) __attribute__((malloc)) \
+	__attribute__((returns_nonnull)) __attribute__((warn_unused_result))
+#endif
+
+#if defined __clang__
+#define hxattr_assume(condition_) __builtin_assume(condition_)
+#else
+// The solution for gcc may have side effects. Use with caution.
+// #define hxattr_assume(condition_) (void)((bool)(condition_) || (__builtin_unreachable(),0))
+#define hxattr_assume(...) (void)0
+#endif
+
+// __attribute__ is used instead of [[...]] because it works in an extern "C"
+// block.
+
+#define hxattr_cold __attribute__((cold))
+#if HX_USE_INLINING_ATTR && (defined __clang__ || __GNUC__ >= 11)
+#define hxattr_flatten __attribute__((flatten))
+#else
+#define hxattr_flatten
+#endif
+#if HX_USE_INLINING_ATTR
+#define hxattr_hot __attribute__((hot))
+#else
+#define hxattr_hot
+#endif
+#define hxattr_nodiscard __attribute__((warn_unused_result))
+#define hxattr_noexcept __attribute__((nothrow))
+#define hxattr_nonnull(...)__attribute__((nonnull(__VA_ARGS__)))
+#define hxattr_noinline __attribute__((noinline))
+#define hxattr_noreturn __attribute__((noreturn))
+#define hxattr_printf(pos_, start_) __attribute__((format(printf, pos_, start_)))
+#define hxattr_weak __attribute__((weak))
+
+#ifndef hxinline
+#if HX_USE_INLINING_ATTR
+#define hxinline inline __attribute__((always_inline))
+#else
+#define hxinline inline
+#endif
+#endif
+
+#define hxattr_lifetimebound [[clang::lifetimebound]]
+#define hxattr_owner(...) [[gsl::Owner(__VA_ARGS__)]]
+#define hxattr_unsafe __unsafe
+#define hxattr_view(...) [[gsl::Pointer(__VA_ARGS__)]]
+#define hxattr_view_lifetimebound hxattr_lifetimebound
+
+#define HX_USE_SAFE_CXX 1
+#if defined HX_USE_CHECKED_ITERATORS && !(HX_USE_CHECKED_ITERATORS)
+#error Safe C++ cannot dereference raw pointer iterators: leave HX_USE_CHECKED_ITERATORS on.
+#endif
+#undef HX_USE_CHECKED_ITERATORS
+#define HX_USE_CHECKED_ITERATORS 1
 
 // -- Target settings for Clang and GCC ----------------------------------------
 // Further compilers will require customization.
@@ -256,9 +387,22 @@
 #endif
 #endif
 
+#define hxattr_lifetimebound
+#define hxattr_owner(...)
+#define hxattr_unsafe
+#define hxattr_view(...)
+#define hxattr_view_lifetimebound
+
 #endif // target specific settings
 
 // -- Target independent -------------------------------------------------------
+#if !defined HX_USE_SAFE_CXX
+#define HX_USE_SAFE_CXX 0
+#endif
+#if !defined HX_USE_CHECKED_ITERATORS
+#define HX_USE_CHECKED_ITERATORS 0
+#endif
+
 #if HX_CPLUSPLUS >= 202302L
 /// `hxconstexpr` - Enables C++23 compatable constexpr usage for functions as
 /// that has support for destructors. Falls back to not using constexpr below
@@ -442,7 +586,7 @@ HX_C_BEGIN_
 
 /// `hxsettings_t` - Constructed by first call to `hxinit` which happens when on
 /// or before the system memory allocators construct. Not thread safe.
-struct hxsettings_t {
+struct hxattr_unsafe hxsettings_t {
 	/// `log_level` - Logging level for the application (e.g., verbosity of
 	/// logs).
 	uint8_t log_level;
