@@ -34,8 +34,8 @@ HX_PACKAGES_="
 	make         meson        musl            musl-dev musl-tools ninja-build
 	procps       python3      libclang-rt-dev"
 
-# --sdks. Ubuntu's usbip is in linux-tools-generic. iproute2, tftp-hpa and
-# wireguard-tools are for target/esp_worm/test_esp_worm.sh.
+# --sdks. Ubuntu's usbip is in linux-tools-generic. iproute2, openssl 3.5 or
+# later, tftp-hpa and wireguard-tools are for target/esp_worm/test_esp_worm.sh.
 HX_SDK_PACKAGES_="
 	bison             libffi-dev                     python3-pip
 	ca-certificates   libnewlib-arm-none-eabi        python3-venv
@@ -44,8 +44,8 @@ HX_SDK_PACKAGES_="
 	gcc-arm-none-eabi libusb-1.0-0                   usbutils
 	gperf             libusb-1.0-0-dev               wget
 	hwdata            linux-tools-generic            wireguard-tools
-	iproute2          pkg-config                     xz-utils
-	kmod"
+	iproute2          openssl                        xz-utils
+	kmod              pkg-config"
 
 HX_EMSDK_="$HOME/emsdk"
 

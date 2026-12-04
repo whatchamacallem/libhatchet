@@ -40,5 +40,10 @@
 // routes are. Called on lwIP's thread after `esp_worm_tunnel_start`.
 void esp_worm_tunnel_bind(udp_pcb& udp_control_);
 
-// Called once on lwIP's thread.
+// Replaces the host's peer with one that mixes the 32 bytes at
+// `preshared_key_` into its handshakes. The session ends, so the host's next
+// packet starts a handshake. Called on lwIP's thread.
+void esp_worm_tunnel_set_preshared_key(const uint8_t* preshared_key_);
+
+// Called once on lwIP's thread. The host's peer starts without a preshared key.
 hxattr_nodiscard bool esp_worm_tunnel_start(void);

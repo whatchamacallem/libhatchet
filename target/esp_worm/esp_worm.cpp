@@ -4,7 +4,8 @@
 //
 // esp_worm is a TFTP server that keeps files on the TF card of an
 // ESP32-C6-LCD-1.47. It is a demo of tftp and wireguard-tools on Ubuntu
-// reaching the device. TFTP runs in a WireGuard tunnel carried by Wi-Fi. hxboot
+// reaching the device. TFTP runs in a WireGuard tunnel carried by Wi-Fi. The
+// host and device agree on the tunnel's preshared key with ML-KEM-768. hxboot
 // launches it as a client of esp_sdk. Each step of its start is a testcase in
 // hxboot's TAP document on the debug USB. Level 3.
 
@@ -15,6 +16,7 @@
 #include "hxboot_port.hpp"
 #include "esp_sdk.hpp"
 #include "esp_worm_file_server.hpp"
+#include "esp_worm_preshared_key.hpp"
 #include "esp_worm_screen.hpp"
 #include "esp_worm_tunnel.hpp"
 #include "esp_worm_wifi_link.hpp"
@@ -162,6 +164,10 @@ bool s_tunnel_start(void) {
 	return s_lwip_start(esp_worm_tunnel_start);
 }
 
+bool s_preshared_key_start(void) {
+	return s_lwip_start(esp_worm_preshared_key_start);
+}
+
 bool s_file_server_start(void) {
 	TAP_CHECK(s_card_mounted);
 	return s_lwip_start(esp_worm_file_server_start);
@@ -183,6 +189,7 @@ extern "C" void esp_sdk_client_main(void) {
 	TAP_TEST_CASE(s_network_start);
 	TAP_TEST_CASE(s_wifi_link_start);
 	TAP_TEST_CASE(s_tunnel_start);
+	TAP_TEST_CASE(s_preshared_key_start);
 	TAP_TEST_CASE(s_file_server_start);
 
 	char comment_line[HX_MAX_LINE];

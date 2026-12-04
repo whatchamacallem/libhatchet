@@ -4,4 +4,8 @@ esp_worm is built without a network and the board is not used.
 * wifi.sh declares the network esp_worm joins and nothing else:
 	ESP_WORM_WIFI_SSID="<ssid>"
 	ESP_WORM_WIFI_PASSWORD="<password>"
-* host.key, host.pub, device.key and device.pub are made when missing.
+
+The test keys in cache/keys/ are made when missing. host.key, host.pub,
+device.key and device.pub are the tunnel's. host_signing.pem and
+host_signing.der are the ML-DSA-65 key the host signs its encapsulation keys
+with.
