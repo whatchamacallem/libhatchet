@@ -9,7 +9,7 @@
 
 #ifndef HX_DOXYGEN_PARSER
 
-template<hxrandom_iterator_concept_ iterator_t_, typename less_t_> hxconstexpr
+template<hxrandom_iterator_concept_ iterator_t_, typename less_t_> hxattr_unsafe hxconstexpr
 void hxinsertion_sort(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_);
 
 namespace hxdetail_ {
@@ -23,7 +23,7 @@ hxinline_constexpr hxsize_t hxheapsort_cutoff_ = 20;
 // not less than its children. Each level costs a single move instead of a
 // swap.
 template<hxrandom_iterator_concept_ iterator_t_, typename value_t_, typename less_t_>
-inline hxconstexpr hxattr_flatten
+hxattr_unsafe inline hxconstexpr hxattr_flatten
 void hxheapsort_heapify_(const iterator_t_ begin_, iterator_t_ current_,
 		const iterator_t_ end_, value_t_& value_, const less_t_& less_) {
 	const hxsize_t size_ = end_ - begin_;
@@ -51,7 +51,7 @@ void hxheapsort_heapify_(const iterator_t_ begin_, iterator_t_ current_,
 // `hxmake_heap_` - Converts the range `[begin, end)` into a max heap using the
 // provided comparator and Floyd's linear time bottom-up construction.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-hxinline hxconstexpr
+hxattr_unsafe hxinline hxconstexpr
 void hxmake_heap_(hxrestrict_t<iterator_t_> begin_, iterator_t_ end_, const less_t_& less_) {
 	for(hxsize_t i_ = (end_ - begin_) >> 1; i_ > hxsize_t{0}; ) {
 		--i_;
@@ -61,7 +61,7 @@ void hxmake_heap_(hxrestrict_t<iterator_t_> begin_, iterator_t_ end_, const less
 }
 
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 void hxheapsort_(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 	hxassertf((end_ - begin_) > hxheapsort_cutoff_, "bad_range too small %zd",
 		static_cast<hxsize_t>(end_ - begin_));
@@ -80,7 +80,7 @@ void hxheapsort_(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_) {
 // `hxintro_sort_`. This algorithm is only intended to sort ranges over a
 // minimum length before calling back to the `sort_callback` parameter.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_, typename sort_callback_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 void hxpartition_sort_(hxrestrict_t<iterator_t_> begin_, iterator_t_ end_, const less_t_& less_,
 						const sort_callback_t_& sort_callback_, int depth_) {
 	hxassertf((end_ - begin_) > hxinsertion_sort_cutoff_, "bad_range too small %zd",
@@ -99,15 +99,15 @@ void hxpartition_sort_(hxrestrict_t<iterator_t_> begin_, iterator_t_ end_, const
 	// This is a Bose-Nelson sorting network for 5 elements. It should work well
 	// with a processor that has branch prediction. (This intentionally swaps
 	// pointers instead of the potentially heavy values pointed at.)
-	if(less_(*p3_, *p0_)) { hxswap(p3_, p0_); }
-	if(less_(*p4_, *p1_)) { hxswap(p4_, p1_); }
-	if(less_(*p2_, *p0_)) { hxswap(p2_, p0_); }
-	if(less_(*p3_, *p1_)) { hxswap(p3_, p1_); }
-	if(less_(*p1_, *p0_)) { hxswap(p1_, p0_); }
-	if(less_(*p4_, *p2_)) { hxswap(p4_, p2_); }
-	if(less_(*p2_, *p1_)) { hxswap(p2_, p1_); }
-	if(less_(*p4_, *p3_)) { hxswap(p4_, p3_); }
-	if(less_(*p3_, *p2_)) { hxswap(p3_, p2_); }
+	if(less_(*p3_, *p0_)) { iterator_t_ t_(p3_); p3_ = p0_; p0_ = t_; }
+	if(less_(*p4_, *p1_)) { iterator_t_ t_(p4_); p4_ = p1_; p1_ = t_; }
+	if(less_(*p2_, *p0_)) { iterator_t_ t_(p2_); p2_ = p0_; p0_ = t_; }
+	if(less_(*p3_, *p1_)) { iterator_t_ t_(p3_); p3_ = p1_; p1_ = t_; }
+	if(less_(*p1_, *p0_)) { iterator_t_ t_(p1_); p1_ = p0_; p0_ = t_; }
+	if(less_(*p4_, *p2_)) { iterator_t_ t_(p4_); p4_ = p2_; p2_ = t_; }
+	if(less_(*p2_, *p1_)) { iterator_t_ t_(p2_); p2_ = p1_; p1_ = t_; }
+	if(less_(*p4_, *p3_)) { iterator_t_ t_(p4_); p4_ = p3_; p3_ = t_; }
+	if(less_(*p3_, *p2_)) { iterator_t_ t_(p3_); p3_ = p2_; p2_ = t_; }
 
 	iterator_t_ back_ = end_ - hxsize_t{1}; // Pointer to the last value.
 
@@ -181,7 +181,7 @@ void hxpartition_sort_(hxrestrict_t<iterator_t_> begin_, iterator_t_ end_, const
 // and insertion sort. hxattr_noinline prevent this function from recursively
 // inlining itself and blowing out the instruction cache.
 template<hxrandom_iterator_concept_ iterator_t_, typename less_t_>
-inline hxconstexpr hxattr_noinline
+hxattr_unsafe inline hxconstexpr hxattr_noinline
 void hxintro_sort_(iterator_t_ begin_, iterator_t_ end_, const less_t_& less_, int depth_) {
 	hxassertf(!(end_ < begin_), "bad_range end before begin %zd",
 		static_cast<hxsize_t>(end_ - begin_));

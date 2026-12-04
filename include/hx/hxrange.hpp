@@ -31,6 +31,21 @@ HX_NS_BEGIN_
 
 /// \cond HIDDEN
 // These are much simpler than the standard.
+#if HX_USE_SAFE_CXX
+// Safe C++ refuses `T& operator++()` on an iterator; its `++it` returns a copy.
+template<typename T_>
+concept hxforward_iterator_concept_ = requires(T_& x_, const T_& y_) {
+	*x_;
+	++x_;
+	{ x_ == y_ } -> hxconvertible_to<bool>;
+	{ x_ != y_ } -> hxconvertible_to<bool>;
+};
+template<typename T_>
+concept hxbidirectional_iterator_concept_ = hxforward_iterator_concept_<T_>
+&& requires(T_& x_) {
+	--x_;
+};
+#else
 template<typename T_>
 concept hxforward_iterator_concept_ = requires(T_& x_, const T_& y_) {
 	*x_;
@@ -43,6 +58,7 @@ concept hxbidirectional_iterator_concept_ = hxforward_iterator_concept_<T_>
 && requires(T_& x_) {
 	{ --x_ } -> hxsame_as<T_&>;
 };
+#endif
 template<typename T_>
 concept hxrandom_iterator_concept_ = hxbidirectional_iterator_concept_<T_>
 && requires(const T_& x_, ptrdiff_t n_) {
@@ -87,8 +103,8 @@ concept hxsorted_range_concept_ = requires(T_& x_) {
 #endif
 
 // Forward declaration.
-template<hxrandom_range_concept_ range_t_, typename value_t_, typename less_t_> hxconstexpr
-auto hxlower_bound(range_t_&& range_, const value_t_& value_, const less_t_& less_)
+template<hxrandom_range_concept_ range_t_, typename value_t_, typename less_t_> hxattr_unsafe hxconstexpr
+auto hxlower_bound(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_, const less_t_& less_)
 	-> decltype(range_.begin());
 
 /// `hxrange` - Wraps an iterator pair `[begin, end)` for use with algorithms
@@ -152,7 +168,7 @@ hxrange<T_*> hxmake_range(T_(&array_)[N_]) { return hxrange<T_*>(+array_, array_
 /// element of `range`. Returns true for an empty range. Requires a
 /// `forward-iterator`.
 template<hxrange_concept_ range_t_, typename callable_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxall_of(range_t_&& range_, callable_t_&& callable_) {
 	hxrestrict_t<decltype(range_.begin())> it_(range_.begin());
 	for(const auto end_ = range_.end(); it_ != end_; ++it_) {
@@ -167,7 +183,7 @@ bool hxall_of(range_t_&& range_, callable_t_&& callable_) {
 /// least one element of `range`. Returns false for an empty range. Requires a
 /// `forward-iterator`.
 template<hxrange_concept_ range_t_, typename callable_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxany_of(range_t_&& range_, callable_t_&& callable_) {
 	hxrestrict_t<decltype(range_.begin())> it_(range_.begin());
 	for(const auto end_ = range_.end(); it_ != end_; ++it_) {
@@ -181,7 +197,7 @@ bool hxany_of(range_t_&& range_, callable_t_&& callable_) {
 /// `hxcopy_range` - Returns `output` advanced past copy-assigning every
 /// element of `range` into it. The ranges must not overlap.
 template<hxrange_concept_ range_t_, typename output_iterator_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxcopy_range(const range_t_& range_, output_iterator_t_&& output_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
 	const auto end_ = range_.end();
@@ -197,7 +213,7 @@ output_iterator_t_ hxcopy_range(const range_t_& range_, output_iterator_t_&& out
 /// `hxcopy_range_if` - Like `hxcopy_range` but only copies the elements of
 /// `range` for which `callable` returns true.
 template<hxrange_concept_ range_t_, typename output_iterator_t_, typename callable_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxcopy_range_if(const range_t_& range_, output_iterator_t_&& output_,
 		callable_t_&& callable_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
@@ -216,7 +232,7 @@ output_iterator_t_ hxcopy_range_if(const range_t_& range_, output_iterator_t_&& 
 /// `hxcount_if` - Returns the number of elements of `range` for which the
 /// predicate `callable` returns true. Requires a `forward-iterator`.
 template<hxrange_concept_ range_t_, typename callable_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 hxsize_t hxcount_if(range_t_&& range_, callable_t_&& callable_) {
 	hxrestrict_t<decltype(range_.begin())> it_(range_.begin());
 	hxsize_t count_ = hxsize_t{0};
@@ -232,7 +248,7 @@ hxsize_t hxcount_if(range_t_&& range_, callable_t_&& callable_) {
 /// length and `equal` returns true for every pair of elements at
 /// corresponding positions. Requires a `forward-iterator`.
 template<hxrange_concept_ range0_t_, hxrange_concept_ range1_t_, typename equal_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxequal_range(range0_t_&& range0_, range1_t_&& range1_, const equal_t_& equal_) {
 	hxrestrict_t<decltype(range0_.begin())> begin0_(range0_.begin());
 	const auto end0_ = range0_.end();
@@ -262,7 +278,7 @@ bool hxequal_range(range0_t_&& range0_, range1_t_&& range1_, const equal_t_& equ
 /// `hxequal_range` (specialization) - An overload of `hxequal_range` that uses
 /// `hxkey_equal` over `range0` and `range1`. Requires a `forward-iterator`.
 template<hxrange_concept_ range0_t_, hxrange_concept_ range1_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxequal_range(range0_t_&& range0_, range1_t_&& range1_) {
 	const auto begin0_ = range0_.begin();
 	return hxequal_range<range0_t_, range1_t_>(hxforward<range0_t_>(range0_),
@@ -284,8 +300,8 @@ T_ hxexchange(T_& obj_, args_t_&&... args_) noexcept {
 /// which the predicate `callable` returns true. Returns `range.end()` if no
 /// element matches. Requires a `forward-iterator`.
 template<hxrange_concept_ range_t_, typename callable_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxfind_if(range_t_&& range_, callable_t_&& callable_) -> decltype(range_.begin()) {
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxfind_if(range_t_&& range_ hxattr_view_lifetimebound, callable_t_&& callable_) -> decltype(range_.begin()) {
 	hxrestrict_t<decltype(range_.begin())> it_(range_.begin());
 	const auto end_ = range_.end();
 	for(; it_ != end_; ++it_) {
@@ -300,7 +316,7 @@ auto hxfind_if(range_t_&& range_, callable_t_&& callable_) -> decltype(range_.be
 /// Returns the `callable` after it has been applied to every element.
 /// Requires a `forward-iterator`.
 template<hxrange_concept_ range_t_, typename callable_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 callable_t_ hxfor_each(range_t_&& range_, callable_t_&& callable_) {
 	hxrestrict_t<decltype(range_.begin())> it_(range_.begin());
 	for(const auto end_ = range_.end(); it_ != end_; ++it_) {
@@ -312,7 +328,7 @@ callable_t_ hxfor_each(range_t_&& range_, callable_t_&& callable_) {
 /// `hxforward_range` - Returns `output` advanced past assigning every element
 /// of `range` into it with the value category of `range`. Must not overlap.
 template<hxrange_concept_ range_t_, typename output_iterator_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxforward_range(range_t_&& range_, output_iterator_t_&& output_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
 	const auto end_ = range_.end();
@@ -328,7 +344,7 @@ output_iterator_t_ hxforward_range(range_t_&& range_, output_iterator_t_&& outpu
 /// `hxforward_range_if` - Like `hxforward_range` but only assigns the elements
 /// of `range` for which `callable` returns true.
 template<hxrange_concept_ range_t_, typename output_iterator_t_, typename callable_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxforward_range_if(range_t_&& range_, output_iterator_t_&& output_,
 		callable_t_&& callable_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
@@ -351,7 +367,7 @@ output_iterator_t_ hxforward_range_if(range_t_&& range_, output_iterator_t_&& ou
 /// is less than the other. Costs one `equal` call and, at the deciding
 /// position only, one `less` call per element. Requires a `forward-iterator`.
 template<hxrange_concept_ range0_t_, hxrange_concept_ range1_t_, typename equal_t_, typename less_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxless_range(range0_t_&& range0_, range1_t_&& range1_, const equal_t_& equal_,
 		const less_t_& less_) {
 	hxrestrict_t<decltype(range0_.begin())> begin0_(range0_.begin());
@@ -369,7 +385,7 @@ bool hxless_range(range0_t_&& range0_, range1_t_&& range1_, const equal_t_& equa
 /// `hxkey_equal` and `hxkey_less` over `range0` and `range1`. Requires a
 /// `forward-iterator`.
 template<hxrange_concept_ range0_t_, hxrange_concept_ range1_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
 bool hxless_range(range0_t_&& range0_, range1_t_&& range1_) {
 	const auto begin0_ = range0_.begin();
 	return hxless_range<range0_t_, range1_t_>(hxforward<range0_t_>(range0_),
@@ -384,8 +400,8 @@ bool hxless_range(range0_t_&& range0_, range1_t_&& range1_) {
 /// first argument is ordered before (i.e., is less than) the second. Requires a
 /// `random-iterator`.
 template<hxrandom_range_concept_ range_t_, typename value_t_, typename less_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxlower_bound(range_t_&& range_, const value_t_& value_, const less_t_& less_)
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxlower_bound(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_, const less_t_& less_)
 		-> decltype(range_.begin()) {
 	using iterator_t_ = hxrestrict_t<decltype(range_.begin())>;
 	iterator_t_ begin_ = range_.begin();
@@ -408,8 +424,8 @@ auto hxlower_bound(range_t_&& range_, const value_t_& value_, const less_t_& les
 /// `hxlower_bound` (specialization) - An overload of `hxlower_bound` over
 /// `range` that uses `hxkey_less`. Requires a `random-iterator`.
 template<hxrandom_range_concept_ range_t_, typename value_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxlower_bound(range_t_&& range_, const value_t_& value_) -> decltype(range_.begin()) {
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxlower_bound(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_) -> decltype(range_.begin()) {
 	const auto begin_ = range_.begin();
 	return hxlower_bound(hxforward<range_t_>(range_), value_,
 		hxkey_less_t<decltype(*begin_)>{});
@@ -418,7 +434,7 @@ auto hxlower_bound(range_t_&& range_, const value_t_& value_) -> decltype(range_
 /// `hxmove_range` - Returns `output` advanced past move-assigning every
 /// element of `range` into it. The ranges must not overlap.
 template<hxrange_concept_ range_t_, typename output_iterator_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxmove_range(range_t_&& range_, output_iterator_t_&& output_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
 	const auto end_ = range_.end();
@@ -434,7 +450,7 @@ output_iterator_t_ hxmove_range(range_t_&& range_, output_iterator_t_&& output_)
 /// `hxmove_range_if` - Like `hxmove_range` but only moves the elements of
 /// `range` for which `callable` returns true.
 template<hxrange_concept_ range_t_, typename output_iterator_t_, typename callable_t_>
-hxinline hxconstexpr hxattr_flatten
+hxattr_unsafe hxinline hxconstexpr hxattr_flatten
 output_iterator_t_ hxmove_range_if(range_t_&& range_, output_iterator_t_&& output_,
 		callable_t_&& callable_) noexcept {
 	hxrestrict_t<decltype(range_.begin())> src_(range_.begin());
@@ -456,8 +472,8 @@ output_iterator_t_ hxmove_range_if(range_t_&& range_, output_iterator_t_&& outpu
 /// `less` callable returns true if the first argument is ordered before
 /// (i.e., is less than) the second. Requires a `random-iterator`.
 template<hxrandom_iterator_concept_ iterator_t_, typename value_t_, typename less_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-iterator_t_ hxsearch(iterator_t_ begin_, iterator_t_ end_, const value_t_& value_,
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+iterator_t_ hxsearch(iterator_t_ begin_ hxattr_view_lifetimebound, iterator_t_ end_ hxattr_view_lifetimebound, const value_t_& value_,
 		const less_t_& less_) {
 	const hxrestrict_t<iterator_t_> it_ = hxlower_bound(hxmake_range(begin_, end_), value_, less_);
 	if(it_ != end_ && !less_(value_, *it_)) {
@@ -469,8 +485,8 @@ iterator_t_ hxsearch(iterator_t_ begin_, iterator_t_ end_, const value_t_& value
 /// `hxsearch` - An overload of `hxsearch` over `range`.
 /// Requires a `random-iterator`.
 template<hxrandom_range_concept_ range_t_, typename value_t_, typename less_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxsearch(range_t_&& range_, const value_t_& value_, const less_t_& less_)
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxsearch(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_, const less_t_& less_)
 		-> decltype(range_.begin()) {
 	const auto end_ = range_.end();
 	const hxrestrict_t<decltype(end_)> it_ = hxlower_bound(hxforward<range_t_>(range_), value_, less_);
@@ -484,8 +500,8 @@ auto hxsearch(range_t_&& range_, const value_t_& value_, const less_t_& less_)
 /// searches for `value` in the sorted `range` using `hxkey_less`. Requires a
 /// `sorted-iterator`.
 template<hxsorted_range_concept_ range_t_, typename value_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxsearch(range_t_&& range_, const value_t_& value_) -> decltype(range_.begin()) {
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxsearch(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_) -> decltype(range_.begin()) {
 	using less_t_ = hxkey_less_t<decltype(*range_.begin())>;
 	const auto end_ = range_.end();
 	const hxrestrict_t<decltype(end_)> it_ = hxlower_bound(hxforward<range_t_>(range_), value_, less_t_{});
@@ -501,8 +517,8 @@ auto hxsearch(range_t_&& range_, const value_t_& value_) -> decltype(range_.begi
 /// true if the first argument is ordered before (i.e., is less than) the
 /// second. Requires a `random-iterator`.
 template<hxrandom_range_concept_ range_t_, typename value_t_, typename less_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxupper_bound(range_t_&& range_, const value_t_& value_, const less_t_& less_)
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxupper_bound(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_, const less_t_& less_)
 		-> decltype(range_.begin()) {
 	using iterator_t_ = hxrestrict_t<decltype(range_.begin())>;
 	iterator_t_ begin_ = range_.begin();
@@ -525,8 +541,8 @@ auto hxupper_bound(range_t_&& range_, const value_t_& value_, const less_t_& les
 /// `hxupper_bound` (specialization) - An overload of `hxupper_bound` over
 /// `range` that uses `hxkey_less`. Requires a `random-iterator`.
 template<hxrandom_range_concept_ range_t_, typename value_t_>
-hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
-auto hxupper_bound(range_t_&& range_, const value_t_& value_) -> decltype(range_.begin()) {
+hxattr_unsafe hxattr_nodiscard hxinline hxconstexpr hxattr_flatten
+auto hxupper_bound(range_t_&& range_ hxattr_view_lifetimebound, const value_t_& value_) -> decltype(range_.begin()) {
 	const auto begin_ = range_.begin();
 	return hxupper_bound(hxforward<range_t_>(range_), value_,
 		hxkey_less_t<decltype(*begin_)>{});

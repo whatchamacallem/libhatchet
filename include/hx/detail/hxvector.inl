@@ -34,7 +34,7 @@ template<hxvector_concept_ T_, hxsize_t capacity_>
 template<hxsize_t capacity_x_>
 hxinline hxattr_flatten hxvector<T_, capacity_>::hxvector(
 		const hxvector<T_, capacity_x_>& x_) noexcept : hxvector() {
-	this->assign<const T_*>(x_.data(), x_.end());
+	this->assign<const T_*>(x_.data(), x_.data() + x_.size());
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
@@ -120,7 +120,7 @@ template<hxsize_t capacity_x_>
 hxinline hxattr_flatten void hxvector<T_, capacity_>::operator=(const hxvector<T_,
 		capacity_x_>& x_) noexcept {
 	hxassertf(static_cast<const void*>(this) != static_cast<const void*>(&x_), "bad_ref");
-	this->assign<const T_*>(x_.data(), x_.end());
+	this->assign<const T_*>(x_.data(), x_.data() + x_.size());
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
@@ -137,14 +137,14 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::operator=(
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::operator[](hxsize_t index_) const {
+hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::operator[](hxsize_t index_) const hxattr_lifetimebound {
 	hxassert_hard(static_cast<size_t>(index_) < static_cast<size_t>(this->size()),
 		"bad_index %zd", index_);
 	return this->data()[index_];
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_& hxvector<T_, capacity_>::operator[](hxsize_t index_) {
+hxinline hxattr_flatten T_& hxvector<T_, capacity_>::operator[](hxsize_t index_) hxattr_lifetimebound {
 	hxassert_hard(static_cast<size_t>(index_) < static_cast<size_t>(this->size()),
 		"bad_index %zd", index_);
 	return this->data()[index_];
@@ -290,13 +290,13 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::assign(iterator_t_ begin_,
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::back(void) const {
+hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::back(void) const hxattr_lifetimebound {
 	hxassert_hard(!this->empty(), "bad_ref");
 	return m_end_[-1];
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_& hxvector<T_, capacity_>::back(void) {
+hxinline hxattr_flatten T_& hxvector<T_, capacity_>::back(void) hxattr_lifetimebound {
 	hxassert_hard(!this->empty(), "bad_ref");
 	return m_end_[-1];
 }
@@ -321,7 +321,7 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::copy_if(
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename... args_t_>
-hxinline hxattr_flatten T_& hxvector<T_, capacity_>::emplace_back(args_t_&&... args_) noexcept {
+hxinline hxattr_flatten T_& hxvector<T_, capacity_>::emplace_back(args_t_&&... args_) noexcept hxattr_lifetimebound {
 	hxassert_hard(!this->full(), "stack_full %zd", this->capacity());
 	return *::new(m_end_++) T_(hxforward<args_t_>(args_)...);
 }
@@ -387,40 +387,40 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::erase_unordered(hxsize_t i
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_* hxvector<T_, capacity_>::find(const T_& value_) const {
+hxinline hxattr_flatten typename hxvector<T_, capacity_>::const_iterator hxvector<T_, capacity_>::find(const T_& value_) const hxattr_lifetimebound {
 	for(const T_* it_ = this->data(), *const end_ = m_end_; it_ != end_; ++it_) {
 		if(hxkey_equal(*it_, value_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return m_end_;
+	return this->at_(m_end_);
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_* hxvector<T_, capacity_>::find(const T_& value_) {
-	return const_cast<T_*>(const_cast<const hxvector<T_, capacity_>*>(this)->find(value_));
+hxinline hxattr_flatten typename hxvector<T_, capacity_>::iterator hxvector<T_, capacity_>::find(const T_& value_) hxattr_lifetimebound {
+	return this->at_(const_cast<T_*>(hxarray_iterator_ptr_(static_cast<const hxvector<T_, capacity_>*>(this)->find(value_))));
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename callable_t_>
-hxinline hxattr_flatten const T_* hxvector<T_, capacity_>::find_if(callable_t_&& callable_) const {
+hxinline hxattr_flatten typename hxvector<T_, capacity_>::const_iterator hxvector<T_, capacity_>::find_if(callable_t_&& callable_) const hxattr_lifetimebound {
 	for(const T_* it_ = this->data(), *const end_ = m_end_; it_ != end_; ++it_) {
 		if(hxforward<callable_t_>(callable_)(*it_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return m_end_;
+	return this->at_(m_end_);
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename callable_t_>
-hxinline hxattr_flatten T_* hxvector<T_, capacity_>::find_if(callable_t_&& callable_) {
+hxinline hxattr_flatten typename hxvector<T_, capacity_>::iterator hxvector<T_, capacity_>::find_if(callable_t_&& callable_) hxattr_lifetimebound {
 	for(T_* it_ = this->data(), *const end_ = m_end_; it_ != end_; ++it_) {
 		if(hxforward<callable_t_>(callable_)(*it_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return m_end_;
+	return this->at_(m_end_);
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
@@ -440,13 +440,13 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::for_each(callable_t_&& cal
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::front(void) const {
+hxinline hxattr_flatten const T_& hxvector<T_, capacity_>::front(void) const hxattr_lifetimebound {
 	hxassert_hard(!this->empty(), "bad_ref");
 	return *this->data();
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_& hxvector<T_, capacity_>::front(void) {
+hxinline hxattr_flatten T_& hxvector<T_, capacity_>::front(void) hxattr_lifetimebound {
 	hxassert_hard(!this->empty(), "bad_ref");
 	return *this->data();
 }
@@ -531,23 +531,39 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::memset(int byte_) {
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename self_t_, typename callable_t_>
 hxinline hxattr_flatten auto hxvector<T_, capacity_>::or_else(
-		this self_t_&& self_, hxsize_t index_, callable_t_&& callable_)
+		this self_t_&& self_ hxattr_lifetimebound, hxsize_t index_, callable_t_&& callable_)
 		-> decltype(self_.end()) {
 	if(static_cast<size_t>(index_) < static_cast<size_t>(self_.size())) {
-		return self_.data() + index_;
+		return self_.begin() + static_cast<ptrdiff_t>(index_);
 	}
-	return hxforward<callable_t_>(callable_)();
+	auto r_ = hxforward<callable_t_>(callable_)();
+	if constexpr(hxis_pointer<decltype(r_)>()) {
+		// A raw pointer into the array, accepted from callers written against
+		// the old pointer iterators.
+		return self_.begin() + (r_ - self_.data());
+	}
+	else {
+		return r_;
+	}
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename self_t_, typename callable_t_>
 hxinline hxattr_flatten auto hxvector<T_, capacity_>::or_else(
-		this self_t_&& self_, const T_* it_, callable_t_&& callable_)
+		this self_t_&& self_ hxattr_lifetimebound, const T_* it_, callable_t_&& callable_)
 		-> decltype(self_.end()) {
 	if(it_ != self_.end()) {
-		return it_;
+		return self_.begin() + (it_ - self_.data());
 	}
-	return hxforward<callable_t_>(callable_)();
+	auto r_ = hxforward<callable_t_>(callable_)();
+	if constexpr(hxis_pointer<decltype(r_)>()) {
+		// A raw pointer into the array, accepted from callers written against
+		// the old pointer iterators.
+		return self_.begin() + (r_ - self_.data());
+	}
+	else {
+		return r_;
+	}
 }
 #endif // HX_CPLUSPLUS >= 202302L
 
@@ -574,7 +590,7 @@ inline hxattr_flatten void hxvector<T_, capacity_>::pop_heap(void) noexcept {
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename ref_t_>
-hxinline hxattr_flatten T_& hxvector<T_, capacity_>::push_back(ref_t_&& x_) noexcept {
+hxinline hxattr_flatten T_& hxvector<T_, capacity_>::push_back(ref_t_&& x_) noexcept hxattr_lifetimebound {
 	hxassert_hard(!this->full(), "stack_full %zd", this->capacity());
 	return *::new(m_end_++) T_(hxforward<ref_t_>(x_));
 }
@@ -587,7 +603,7 @@ hxinline hxattr_flatten T_& hxvector<T_, capacity_>::push_back(ref_t_&& x_) noex
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
 template<typename ref_t_>
-inline hxattr_flatten T_& hxvector<T_, capacity_>::push_heap(ref_t_&& arg_) noexcept {
+inline hxattr_flatten T_& hxvector<T_, capacity_>::push_heap(ref_t_&& arg_) noexcept hxattr_lifetimebound {
 	T_*const begin_ = this->data();
 	T_* node_ = static_cast<T_*>(this->push_back_unconstructed_());
 	hxsize_t index_ = node_ - begin_;
@@ -663,12 +679,12 @@ hxinline hxattr_flatten void hxvector<T_, capacity_>::resize(hxsize_t size_,
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline const T_* hxvector<T_, capacity_>::search(const T_& value_) const {
+hxinline typename hxvector<T_, capacity_>::const_iterator hxvector<T_, capacity_>::search(const T_& value_) const hxattr_lifetimebound {
 	return hxsearch(*this, value_, hxkey_less_t<const T_&>{});
 }
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline T_* hxvector<T_, capacity_>::search(const T_& value_) {
+hxinline typename hxvector<T_, capacity_>::iterator hxvector<T_, capacity_>::search(const T_& value_) hxattr_lifetimebound {
 	return hxsearch(*this, value_, hxkey_less_t<const T_&>{});
 }
 
@@ -709,7 +725,7 @@ hxinline hxattr_flatten T_ hxvector<T_, capacity_>::value_or(
 #endif // HX_CPLUSPLUS >= 202302L
 
 template<hxvector_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten void* hxvector<T_, capacity_>::push_back_unconstructed_(void) {
+hxinline hxattr_flatten void* hxvector<T_, capacity_>::push_back_unconstructed_(void) hxattr_lifetimebound {
 	hxassert_hard(!this->full(), "stack_full %zd", this->capacity());
 	return static_cast<void*>(m_end_++);
 }

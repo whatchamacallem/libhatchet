@@ -176,14 +176,14 @@ hxinline hxattr_flatten void hxarray<T_, capacity_>::operator=(
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_& hxarray<T_, capacity_>::operator[](hxsize_t index_) const {
+hxinline hxattr_flatten const T_& hxarray<T_, capacity_>::operator[](hxsize_t index_) const hxattr_lifetimebound {
 	hxassert_hard(static_cast<size_t>(index_) < static_cast<size_t>(this->capacity()),
 		"bad_index %zd", index_);
 	return this->data()[index_];
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_& hxarray<T_, capacity_>::operator[](hxsize_t index_) {
+hxinline hxattr_flatten T_& hxarray<T_, capacity_>::operator[](hxsize_t index_) hxattr_lifetimebound {
 	hxassert_hard(static_cast<size_t>(index_) < static_cast<size_t>(this->capacity()),
 		"bad_index %zd", index_);
 	return this->data()[index_];
@@ -258,46 +258,46 @@ hxinline hxattr_flatten hxsize_t hxarray<T_, capacity_>::capacity(void) const {
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_* hxarray<T_, capacity_>::find(const T_& value_) const {
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::const_iterator hxarray<T_, capacity_>::find(const T_& value_) const hxattr_lifetimebound {
 	const T_* it_ = this->data();
 	const T_*const end_ = it_ + this->capacity();
 	for(; it_ != end_; ++it_) {
 		if(hxkey_equal(*it_, value_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return end_;
+	return this->at_(end_);
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_* hxarray<T_, capacity_>::find(const T_& value_) {
-	return const_cast<T_*>(const_cast<const hxarray<T_, capacity_>*>(this)->find(value_));
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::iterator hxarray<T_, capacity_>::find(const T_& value_) hxattr_lifetimebound {
+	return this->at_(const_cast<T_*>(hxarray_iterator_ptr_(static_cast<const hxarray<T_, capacity_>*>(this)->find(value_))));
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
 template<typename callable_t_>
-hxinline hxattr_flatten const T_* hxarray<T_, capacity_>::find_if(callable_t_&& callable_) const {
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::const_iterator hxarray<T_, capacity_>::find_if(callable_t_&& callable_) const hxattr_lifetimebound {
 	const T_* it_ = this->data();
 	const T_*const end_ = it_ + this->capacity();
 	for(; it_ != end_; ++it_) {
 		if(hxforward<callable_t_>(callable_)(*it_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return end_;
+	return this->at_(end_);
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
 template<typename callable_t_>
-hxinline hxattr_flatten T_* hxarray<T_, capacity_>::find_if(callable_t_&& callable_) {
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::iterator hxarray<T_, capacity_>::find_if(callable_t_&& callable_) hxattr_lifetimebound {
 	T_* it_ = this->data();
 	T_*const end_ = it_ + this->capacity();
 	for(; it_ != end_; ++it_) {
 		if(hxforward<callable_t_>(callable_)(*it_)) {
-			return it_;
+			return this->at_(it_);
 		}
 	}
-	return end_;
+	return this->at_(end_);
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
@@ -348,23 +348,39 @@ hxinline hxattr_flatten void hxarray<T_, capacity_>::memset(int byte_) {
 template<hxarray_concept_ T_, hxsize_t capacity_>
 template<typename self_t_, typename callable_t_>
 hxinline hxattr_flatten auto hxarray<T_, capacity_>::or_else(
-		this self_t_&& self_, hxsize_t index_, callable_t_&& callable_)
+		this self_t_&& self_ hxattr_lifetimebound, hxsize_t index_, callable_t_&& callable_)
 		-> decltype(self_.end()) {
 	if(static_cast<size_t>(index_) < static_cast<size_t>(self_.size())) {
-		return self_.data() + index_;
+		return self_.begin() + static_cast<ptrdiff_t>(index_);
 	}
-	return hxforward<callable_t_>(callable_)();
+	auto r_ = hxforward<callable_t_>(callable_)();
+	if constexpr(hxis_pointer<decltype(r_)>()) {
+		// A raw pointer into the array, accepted from callers written against
+		// the old pointer iterators.
+		return self_.begin() + (r_ - self_.data());
+	}
+	else {
+		return r_;
+	}
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
 template<typename self_t_, typename callable_t_>
 hxinline hxattr_flatten auto hxarray<T_, capacity_>::or_else(
-		this self_t_&& self_, const T_* it_, callable_t_&& callable_)
+		this self_t_&& self_ hxattr_lifetimebound, const T_* it_, callable_t_&& callable_)
 		-> decltype(self_.end()) {
 	if(it_ != self_.end()) {
-		return it_;
+		return self_.begin() + (it_ - self_.data());
 	}
-	return hxforward<callable_t_>(callable_)();
+	auto r_ = hxforward<callable_t_>(callable_)();
+	if constexpr(hxis_pointer<decltype(r_)>()) {
+		// A raw pointer into the array, accepted from callers written against
+		// the old pointer iterators.
+		return self_.begin() + (r_ - self_.data());
+	}
+	else {
+		return r_;
+	}
 }
 #endif // HX_CPLUSPLUS >= 202302L
 
@@ -383,12 +399,12 @@ hxinline hxattr_flatten void hxarray<T_, capacity_>::reserve(hxsize_t size_,
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten const T_* hxarray<T_, capacity_>::search(const T_& value_) const {
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::const_iterator hxarray<T_, capacity_>::search(const T_& value_) const hxattr_lifetimebound {
 	return hxsearch(*this, value_, hxkey_less_t<const T_&>{});
 }
 
 template<hxarray_concept_ T_, hxsize_t capacity_>
-hxinline hxattr_flatten T_* hxarray<T_, capacity_>::search(const T_& value_) {
+hxinline hxattr_flatten typename hxarray<T_, capacity_>::iterator hxarray<T_, capacity_>::search(const T_& value_) hxattr_lifetimebound {
 	return hxsearch(*this, value_, hxkey_less_t<const T_&>{});
 }
 

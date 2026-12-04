@@ -9,8 +9,14 @@ HX_NS_BEGIN_
 // hxpair_ - An internal hxpair. See hxpair.hpp instead.
 template<typename a_t_, typename b_t_> class hxpair_ {
 public:
+#if HX_CPLUSPLUS >= 201402L
+	// Safe C++ wants every field initialized. C++11 aggregates have no NSDMI.
+	a_t_ a{};
+	b_t_ b{};
+#else
 	a_t_ a;
 	b_t_ b;
+#endif
 };
 
 // hxcompare_ - C++11 compatibility wrapper that avoids calling unused three way

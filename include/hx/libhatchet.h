@@ -39,6 +39,14 @@
 #include <stdbool.h>
 #endif
 
+/// \cond HIDDEN
+#if defined(_MSC_VER) && !defined(__clang__)
+#define hxiterator_trap_() __fastfail(7)
+#else
+#define hxiterator_trap_() __builtin_trap()
+#endif
+/// \endcond
+
 /// `int LIBHATCHET_VER` - One digit major, and two digit minor and patch
 /// versions.
 #define LIBHATCHET_VER 15402

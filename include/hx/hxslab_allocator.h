@@ -227,10 +227,10 @@ private:
 	// Deleted assignment operator to prevent copying.
 	void operator=(const hxslab_allocator_scope&) = delete;
 
-	hxslab_allocator_t m_this_allocator_;
-	hxslab_allocator_t m_initial_allocator_;
-	size_t m_initial_allocation_count_;
-	size_t m_initial_bytes_allocated_;
+	hxslab_allocator_t m_this_allocator_{};
+	hxslab_allocator_t m_initial_allocator_{};
+	size_t m_initial_allocation_count_{};
+	size_t m_initial_bytes_allocated_{};
 };
 
 /// `hxnew<T, allocator, align>(...)` - Allocates and constructs an object of
@@ -331,9 +331,9 @@ void hxslab_allocator_allocate_stacks(const size_t(&list_)[stack_count_]) {
 /// `hxslab_allocator_utilization`.
 class hxslab_allocator_stats {
 public:
-	size_t allocations_outstanding;
-	size_t bytes_outstanding;
-	size_t allocator_overflows;
+	size_t allocations_outstanding = 0;
+	size_t bytes_outstanding = 0;
+	size_t allocator_overflows = 0;
 };
 
 /// `hxslab_allocator_utilization` - Returns the utilization statistics of the
