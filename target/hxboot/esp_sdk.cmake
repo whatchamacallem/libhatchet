@@ -3,7 +3,9 @@
 # This file is licensed under the terms of the LICENSE.md file.
 #
 # The test writes the board's gold image to the gold slot and refuses to serve
-# an image, so hxboot fails test suite 1 and launches the gold slot.
+# an image, so hxboot fails test suite 1 and launches the gold slot. A gold
+# program that needs a host sets ESP_SDK_GOLD_HOST_COMMAND before this file. It
+# plays the host and runs the rest of the command.
 
 if(NOT ESP_SDK_GOLD_PROGRAM)
 	message(FATAL_ERROR "hxboot requires ESP_SDK_GOLD_PROGRAM in ${HX_BOARD}/board.cmake.")
@@ -27,5 +29,6 @@ esp_sdk_client(hxboot MEMORY_REGION boot
 		esp_system freertos log)
 
 esp_sdk_program(hxboot CLIENTS ${ESP_SDK_GOLD_PROGRAM}
-	COMMAND ${ESP_SDK_RUN_COMMAND} --flash ${ESP_SDK_GOLD_OFFSET} ${ESP_SDK_GOLD_PROGRAM}.hxb
+	COMMAND ${ESP_SDK_GOLD_HOST_COMMAND} ${ESP_SDK_RUN_COMMAND}
+		--flash ${ESP_SDK_GOLD_OFFSET} ${ESP_SDK_GOLD_PROGRAM}.hxb
 		--gold-run --report "${CMAKE_BINARY_DIR}/hxboot_report.txt")

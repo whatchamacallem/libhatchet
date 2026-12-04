@@ -6,6 +6,7 @@ esp_worm is built without a network and the board is not used.
 	ESP_WORM_WIFI_PASSWORD="<password>"
 
 The test keys in cache/keys/ are made when missing. host.key, host.pub,
-device.key and device.pub are the tunnel's. host_signing.pem and
-host_signing.der are the ML-DSA-65 key the host signs its encapsulation keys
-with.
+device.key and device.pub are the tunnel's. preshared.key is the tunnel's
+preshared key until the ML-KEM-768 exchange and after a reset. host_signing.pem
+and host_signing.der are the ML-DSA-65 key the host signs its encapsulation
+keys with. The PC host that programs the device keeps them.

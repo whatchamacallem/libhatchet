@@ -78,6 +78,8 @@ public:
 
 bool s_card_mounted;
 
+bool s_host_authenticated;
+
 uint16_t s_screen_frame_count;
 
 void s_screen_frame(void) {
@@ -173,6 +175,17 @@ bool s_file_server_start(void) {
 	return s_lwip_start(esp_worm_file_server_start);
 }
 
+// The PC host that programmed the device plays the host.
+bool s_host_authenticate(void) {
+	s_host_authenticated = esp_worm_preshared_key_wait_signed();
+	return s_host_authenticated;
+}
+
+bool s_preshared_key_confirm(void) {
+	TAP_CHECK(s_host_authenticated);
+	return esp_worm_preshared_key_wait_confirmed();
+}
+
 } // namespace
 
 extern "C" void wireguard_random_bytes(void* random_bytes, size_t byte_count) {
@@ -191,6 +204,8 @@ extern "C" void esp_sdk_client_main(void) {
 	TAP_TEST_CASE(s_tunnel_start);
 	TAP_TEST_CASE(s_preshared_key_start);
 	TAP_TEST_CASE(s_file_server_start);
+	TAP_TEST_CASE(s_host_authenticate);
+	TAP_TEST_CASE(s_preshared_key_confirm);
 
 	char comment_line[HX_MAX_LINE];
 	const int line_length = ::snprintf(comment_line, sizeof comment_line,

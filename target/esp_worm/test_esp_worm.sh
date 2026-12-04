@@ -4,22 +4,24 @@
 # This file is licensed under the terms of the LICENSE.md file.
 #
 # The test of esp_worm on an ESP32-C6-LCD-1.47. Runs the rest of its arguments,
-# a command in which hxboot launches esp_worm served over USB. esp_worm joins
-# the Wi-Fi network it was built with and reports its address. A run that exits
-# with 77 because no board is connected ends the test with 77.
+# a command in which hxboot launches esp_worm and that judges its TAP document.
+# esp_worm joins the Wi-Fi network it was built with and reports its address. A
+# run that exits with 77 because no board is connected ends the test with 77.
 #
-# The test then plays the host in a user and network namespace, where it may
-# make a WireGuard interface. The namespace has only loopback, so a relay
-# passes the tunnel's packets to a UDP socket to esp_worm opened outside it.
-# The host and esp_worm agree on a preshared key with ML-KEM-768 in the tunnel
-# and both start to use it. An encapsulation key signed by another ML-DSA-65 key
-# has to get no answer. Files of several sizes are then put with TFTP, got back
-# and compared. Last, a wrong preshared key has to stop handshakes.
+# While the document is open the test plays the host in a user and network
+# namespace, where it may make a WireGuard interface. The namespace has only
+# loopback, so a relay passes the tunnel's packets to a UDP socket to esp_worm
+# opened outside it. A handshake without the provisioned preshared key has to
+# fail. With it, the host and esp_worm agree on a new preshared key with
+# ML-KEM-768 in the tunnel, which esp_worm's TAP document checks, and both
+# start to use it. An encapsulation key signed by another ML-DSA-65 key then has
+# to get no answer. Files of several sizes are put with TFTP, got back and
+# compared. Last, a wrong preshared key has to stop handshakes.
 #
 # test_esp_worm.sh <key dir> <work dir> <run command>...
 #
-# The key directory holds the test keys. The report and the files are written
-# to the work directory.
+# The key directory holds the test keys. The files are written to the work
+# directory.
 set -euo pipefail
 
 SCRIPT_PATH=$(readlink -f "$0")
@@ -34,39 +36,67 @@ TUNNEL_PORT=51820
 RELAY_PORT=51821
 PRESHARED_KEY_PORT=51822
 
-# How long a wrong preshared key is given to complete a handshake. Linux
+# How long a refused preshared key is given to complete a handshake. Linux
 # retries a handshake after 5 seconds.
-WRONG_KEY_SECONDS=3
+REFUSAL_SECONDS=3
+
+# The start of the Python of an exchange with esp_worm at argv[1] and port
+# argv[2]. Puts the encapsulation key in file argv[3] before the ML-DSA-65
+# signature in file argv[4], in three parts that each fit the tunnel MTU.
+SIGNED_KEY_PYTHON='
+import pathlib, socket, sys
+
+device_address = (sys.argv[1], int(sys.argv[2]))
+signature_bytes = pathlib.Path(sys.argv[4]).read_bytes()
+part_size = len(signature_bytes) // 3
+signed_key_datagrams = [pathlib.Path(sys.argv[3]).read_bytes()] + [
+	signature_bytes[part_start:part_start + part_size]
+	for part_start in range(0, len(signature_bytes), part_size)]
+exchange_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+exchange_socket.settimeout(2.0)
+'
 
 KEY_DIRECTORY=""
 WORK_DIRECTORY=""
-REPORT_FILE=""
 RUN_COMMAND=()
 
 DEVICE_ADDRESS=""
 
+RUN_PROCESS=""
+RUN_OUTPUT_PROCESS=""
 RELAY_PROCESS=""
 
 # The namespace runs this script again with only the two directories.
 parse_arguments() {
 	KEY_DIRECTORY="$1"
 	WORK_DIRECTORY="$2"
-	REPORT_FILE="$WORK_DIRECTORY/report.txt"
 	shift 2
 	RUN_COMMAND=("$@")
 }
 
-run_program() {
-	"${RUN_COMMAND[@]}" --report "$REPORT_FILE"
+# Starts the run and passes on its output, in which esp_worm reports its
+# address before its TAP document waits for the host.
+run_start() {
+	exec 5< <("${RUN_COMMAND[@]}")
+	RUN_PROCESS=$!
+	local RUN_LINE
+	while IFS= read -r RUN_LINE <&5; do
+		echo "$RUN_LINE"
+		if [[ "$RUN_LINE" =~ ^#\ ([0-9.]+)\ authmode\  ]]; then
+			DEVICE_ADDRESS=${BASH_REMATCH[1]}
+			break
+		fi
+	done
+	cat <&5 &
+	RUN_OUTPUT_PROCESS=$!
 }
 
-find_device_address() {
-	DEVICE_ADDRESS=$(sed -n 's/^# \([0-9.]*\) authmode .*/\1/p' "$REPORT_FILE")
-	if [[ -z "$DEVICE_ADDRESS" ]]; then
-		echo "error: esp_worm did not report its address." >&2
-		exit 1
-	fi
-	echo "esp_worm is at $DEVICE_ADDRESS."
+# Returns the status of the run, which fails when the TAP document does.
+run_finish() {
+	local RUN_STATUS=0
+	wait "$RUN_PROCESS" || RUN_STATUS=$?
+	wait "$RUN_OUTPUT_PROCESS"
+	return "$RUN_STATUS"
 }
 
 make_transfer_files() {
@@ -84,7 +114,6 @@ enter_namespace() {
 	exec 3<>"/dev/udp/$DEVICE_ADDRESS/$TUNNEL_PORT"
 	INSIDE_NAMESPACE=1 unshare --user --map-root-user --net "$SCRIPT_PATH" \
 		"$KEY_DIRECTORY" "$WORK_DIRECTORY"
-	echo "Every file came back the same."
 }
 
 session_down() {
@@ -125,7 +154,6 @@ while True:
 	fi
 	ip link add esp_worm0 type wireguard
 	wg set esp_worm0 listen-port "$TUNNEL_PORT" private-key "$KEY_DIRECTORY/host.key"
-	session_peer_add /dev/null
 	ip address add "$HOST_TUNNEL_ADDRESS/24" dev esp_worm0
 	ip link set esp_worm0 up
 }
@@ -141,20 +169,35 @@ session_peer_add() {
 		endpoint "127.0.0.1:$RELAY_PORT"
 }
 
+# Runs in the namespace. Uses the preshared key in file $1, /dev/null for none,
+# and has a packet into the tunnel start a handshake, which has to fail.
+session_refused() {
+	session_peer_add "$1"
+	echo > "/dev/udp/$DEVICE_TUNNEL_ADDRESS/$PRESHARED_KEY_PORT"
+	sleep "$REFUSAL_SECONDS"
+	local LATEST_HANDSHAKE
+	LATEST_HANDSHAKE=$(wg show esp_worm0 latest-handshakes)
+	if [[ "${LATEST_HANDSHAKE##*[[:space:]]}" != 0 ]]; then
+		echo "error: $2 completed a handshake." >&2
+		exit 1
+	fi
+	echo "$2 completed no handshake."
+}
+
 # Runs in the namespace. Sends the encapsulation key of a new ML-KEM-768 key
 # pair and its ML-DSA-65 signature, decapsulates esp_worm's ciphertext and sends
 # the SHA3-256 of "esp_worm" and the secret, which esp_worm echoes before it
 # uses the secret. A lost ciphertext is asked for again. A lost echo means
 # esp_worm already uses the secret and no longer takes the old session's
-# packets. Between the ciphertext and the confirm the key goes again with the
-# signature of a new ML-DSA-65 key, which has to get no ciphertext.
+# packets. Then the key goes again with the signature of a new ML-DSA-65 key,
+# which has to get no ciphertext.
 session_preshared_key() {
 	local KEM_KEY_FILE="$WORK_DIRECTORY/kem_key.pem"
 	local ENCAPSULATION_KEY_FILE="$WORK_DIRECTORY/encapsulation_key.bin"
 	local SIGNATURE_FILE="$WORK_DIRECTORY/signature.bin"
 	local FORGED_KEY_FILE="$WORK_DIRECTORY/forged_signing.pem"
 	local FORGED_SIGNATURE_FILE="$WORK_DIRECTORY/forged_signature.bin"
-	local PRESHARED_KEY_FILE="$WORK_DIRECTORY/preshared.key"
+	local PRESHARED_KEY_FILE="$WORK_DIRECTORY/exchanged.key"
 	umask 077
 	openssl genpkey -algorithm ML-KEM-768 -out "$KEM_KEY_FILE"
 	# The raw key ends the SubjectPublicKeyInfo.
@@ -165,22 +208,8 @@ session_preshared_key() {
 	openssl genpkey -algorithm ML-DSA-65 -out "$FORGED_KEY_FILE"
 	openssl pkeyutl -sign -inkey "$FORGED_KEY_FILE" \
 		-in "$ENCAPSULATION_KEY_FILE" -out "$FORGED_SIGNATURE_FILE" -pkeyopt context-string:esp_worm
-	python3 -I -c '
-import base64, hashlib, pathlib, socket, subprocess, sys
-
-device_address = (sys.argv[1], int(sys.argv[2]))
-kem_key_file, encapsulation_key_file, signature_file, forged_signature_file, \
-	preshared_key_file = sys.argv[3:8]
-encapsulation_key = pathlib.Path(encapsulation_key_file).read_bytes()
-exchange_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-exchange_socket.settimeout(2.0)
-
-# The signature goes in three parts that each fit the tunnel MTU.
-def signed_key_datagrams(signature_path: str) -> list[bytes]:
-	signature_bytes = pathlib.Path(signature_path).read_bytes()
-	part_size = len(signature_bytes) // 3
-	return [encapsulation_key] + [signature_bytes[part_start:part_start + part_size]
-		for part_start in range(0, len(signature_bytes), part_size)]
+	python3 -I -c "$SIGNED_KEY_PYTHON"'
+import base64, hashlib, subprocess
 
 def exchange(request_datagrams: list[bytes], reply_size: int, attempt_count: int) -> bytes:
 	for _ in range(attempt_count):
@@ -194,12 +223,10 @@ def exchange(request_datagrams: list[bytes], reply_size: int, attempt_count: int
 			return reply_bytes
 	return b""
 
-ciphertext_bytes = exchange(signed_key_datagrams(signature_file), 1088, 5)
+kem_key_file, preshared_key_file = sys.argv[5:7]
+ciphertext_bytes = exchange(signed_key_datagrams, 1088, 5)
 if not ciphertext_bytes:
 	sys.exit("error: esp_worm sent no ciphertext.")
-if exchange(signed_key_datagrams(forged_signature_file), 1088, 1):
-	sys.exit("error: esp_worm took a key signed by another key.")
-print("esp_worm did not take a key signed by another key.")
 shared_secret = subprocess.run(["openssl", "pkeyutl", "-decap", "-inkey", kem_key_file],
 	input=ciphertext_bytes, capture_output=True, check=True).stdout
 confirm_digest = hashlib.sha3_256(b"esp_worm" + shared_secret).digest()
@@ -209,10 +236,20 @@ if echo_bytes and echo_bytes != confirm_digest:
 print("esp_worm " + ("echoed" if echo_bytes else "did not echo") + " the confirm.")
 with open(preshared_key_file, "w") as preshared_key_stream:
 	preshared_key_stream.write(base64.b64encode(shared_secret).decode() + "\n")
-' "$DEVICE_TUNNEL_ADDRESS" "$PRESHARED_KEY_PORT" "$KEM_KEY_FILE" "$ENCAPSULATION_KEY_FILE" \
-		"$SIGNATURE_FILE" "$FORGED_SIGNATURE_FILE" "$PRESHARED_KEY_FILE"
+' "$DEVICE_TUNNEL_ADDRESS" "$PRESHARED_KEY_PORT" "$ENCAPSULATION_KEY_FILE" "$SIGNATURE_FILE" \
+		"$KEM_KEY_FILE" "$PRESHARED_KEY_FILE"
 	session_peer_add "$PRESHARED_KEY_FILE"
 	echo "The tunnel uses the preshared key from ML-KEM-768."
+	python3 -I -c "$SIGNED_KEY_PYTHON"'
+for request_bytes in signed_key_datagrams:
+	exchange_socket.sendto(request_bytes, device_address)
+try:
+	exchange_socket.recv(65535)
+	sys.exit("error: esp_worm answered a key signed by another key.")
+except TimeoutError:
+	print("esp_worm did not answer a key signed by another key.")
+' "$DEVICE_TUNNEL_ADDRESS" "$PRESHARED_KEY_PORT" "$ENCAPSULATION_KEY_FILE" \
+		"$FORGED_SIGNATURE_FILE"
 }
 
 # Runs in the namespace. A name is written once and lwIP takes 20 characters,
@@ -246,36 +283,36 @@ session_transfer() {
 	wg show esp_worm0
 }
 
-# Runs in the namespace. Any packet into the tunnel starts a handshake.
-session_wrong_key() {
-	local WRONG_KEY_FILE="$WORK_DIRECTORY/wrong.key"
-	wg genpsk > "$WRONG_KEY_FILE"
-	session_peer_add "$WRONG_KEY_FILE"
-	echo > "/dev/udp/$DEVICE_TUNNEL_ADDRESS/$PRESHARED_KEY_PORT"
-	sleep "$WRONG_KEY_SECONDS"
-	local LATEST_HANDSHAKE
-	LATEST_HANDSHAKE=$(wg show esp_worm0 latest-handshakes)
-	if [[ "${LATEST_HANDSHAKE##*[[:space:]]}" != 0 ]]; then
-		echo "error: A wrong preshared key completed a handshake." >&2
-		exit 1
-	fi
-	echo "A wrong preshared key completed no handshake."
-}
-
 main() {
 	parse_arguments "$@"
 	if [[ -n "${INSIDE_NAMESPACE:-}" ]]; then
 		trap session_down EXIT
 		session_up
+		# esp_worm starts with the key the PC host programmed it with.
+		session_refused /dev/null "No preshared key"
+		session_peer_add "$KEY_DIRECTORY/preshared.key"
 		session_preshared_key
 		session_transfer
-		session_wrong_key
+		local WRONG_KEY_FILE="$WORK_DIRECTORY/wrong.key"
+		wg genpsk > "$WRONG_KEY_FILE"
+		session_refused "$WRONG_KEY_FILE" "A wrong preshared key"
 		return
 	fi
-	run_program
-	find_device_address
 	make_transfer_files
-	enter_namespace
+	run_start
+	if [[ -z "$DEVICE_ADDRESS" ]]; then
+		run_finish
+		echo "error: esp_worm did not report its address." >&2
+		exit 1
+	fi
+	echo "esp_worm is at $DEVICE_ADDRESS."
+	local SESSION_STATUS=0
+	enter_namespace || SESSION_STATUS=$?
+	run_finish
+	if ((SESSION_STATUS != 0)); then
+		exit "$SESSION_STATUS"
+	fi
+	echo "Every file came back the same."
 }
 
 main "$@"

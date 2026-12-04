@@ -5,6 +5,7 @@
 # esp_worm on esp_sdk. Its Wi-Fi network, tunnel keys and signing key file may
 # be set with -D. Otherwise the network comes from the session directory and
 # test keys are made in the key directory for the test to play the host with.
+# The test plays the PC host that programs the device and gives it the keys.
 
 set(ESP_WORM_DIRECTORY "${CMAKE_BINARY_DIR}/esp_worm")
 cmake_path(SET ESP_WORM_SESSION_DIRECTORY NORMALIZE "${CMAKE_CURRENT_LIST_DIR}/../../tmp/esp_worm")
@@ -31,7 +32,8 @@ foreach(ESP_WORM_SETTING ESP_WORM_WIFI_PASSWORD ESP_WORM_WIFI_SSID)
 	endif()
 endforeach()
 
-if(NOT DEFINED ESP_WORM_TUNNEL_PEER_KEY OR NOT DEFINED ESP_WORM_TUNNEL_PRIVATE_KEY)
+if(NOT DEFINED ESP_WORM_TUNNEL_PEER_KEY OR NOT DEFINED ESP_WORM_TUNNEL_PRIVATE_KEY
+		OR NOT DEFINED ESP_WORM_TUNNEL_PRESHARED_KEY)
 	find_program(ESP_WORM_WG wg REQUIRED)
 	foreach(ESP_WORM_KEY_OWNER host device)
 		set(ESP_WORM_KEY_FILE "${ESP_WORM_KEY_DIRECTORY}/${ESP_WORM_KEY_OWNER}")
@@ -43,8 +45,15 @@ if(NOT DEFINED ESP_WORM_TUNNEL_PEER_KEY OR NOT DEFINED ESP_WORM_TUNNEL_PRIVATE_K
 				OUTPUT_FILE "${ESP_WORM_KEY_FILE}.pub" COMMAND_ERROR_IS_FATAL ANY)
 		endif()
 	endforeach()
+	set(ESP_WORM_KEY_FILE "${ESP_WORM_KEY_DIRECTORY}/preshared.key")
+	if(NOT EXISTS "${ESP_WORM_KEY_FILE}")
+		execute_process(COMMAND "${ESP_WORM_WG}" genpsk OUTPUT_FILE "${ESP_WORM_KEY_FILE}"
+			COMMAND_ERROR_IS_FATAL ANY)
+		file(CHMOD "${ESP_WORM_KEY_FILE}" PERMISSIONS OWNER_READ OWNER_WRITE)
+	endif()
 	file(STRINGS "${ESP_WORM_KEY_DIRECTORY}/host.pub" ESP_WORM_TUNNEL_PEER_KEY)
 	file(STRINGS "${ESP_WORM_KEY_DIRECTORY}/device.key" ESP_WORM_TUNNEL_PRIVATE_KEY)
+	file(STRINGS "${ESP_WORM_KEY_FILE}" ESP_WORM_TUNNEL_PRESHARED_KEY)
 endif()
 
 # The DER public key of the ML-DSA-65 key the host signs its encapsulation keys
@@ -108,6 +117,7 @@ esp_sdk_client(esp_worm MEMORY_REGION image
 		"ESP_WORM_FONT_FILE=\"${ESP_WORM_FONT_FILE}\""
 		"ESP_WORM_SIGNING_KEY_FILE=\"${ESP_WORM_SIGNING_KEY_FILE}\""
 		"ESP_WORM_TUNNEL_PEER_KEY=\"${ESP_WORM_TUNNEL_PEER_KEY}\""
+		"ESP_WORM_TUNNEL_PRESHARED_KEY=\"${ESP_WORM_TUNNEL_PRESHARED_KEY}\""
 		"ESP_WORM_TUNNEL_PRIVATE_KEY=\"${ESP_WORM_TUNNEL_PRIVATE_KEY}\""
 		"ESP_WORM_WIFI_PASSWORD=\"${ESP_WORM_WIFI_PASSWORD}\""
 		"ESP_WORM_WIFI_SSID=\"${ESP_WORM_WIFI_SSID}\""
@@ -133,16 +143,18 @@ set_source_files_properties("${wireguard_lwip_SOURCE_DIR}/src/crypto/refc/x25519
 set_source_files_properties(${ESP_WORM_PQC_SOURCES} PROPERTIES COMPILE_DEFINITIONS
 	"MLD_CONFIG_FILE=\"esp_worm_pqc_config.h\";MLK_CONFIG_FILE=\"esp_worm_pqc_config.h\"")
 
-esp_sdk_program(esp_worm CLIENTS esp_worm
-	COMMAND bash "${CMAKE_CURRENT_LIST_DIR}/test_esp_worm.sh" "${ESP_WORM_KEY_DIRECTORY}"
-		"${ESP_WORM_DIRECTORY}" ${ESP_SDK_RUN_COMMAND} --serve esp_worm.hxb)
-
-# hxboot's test launches the gold program.
+# The host's side of a run of esp_worm, which runs the rest of the command.
+set(ESP_WORM_HOST_COMMAND bash "${CMAKE_CURRENT_LIST_DIR}/test_esp_worm.sh"
+	"${ESP_WORM_KEY_DIRECTORY}" "${ESP_WORM_DIRECTORY}")
 if("${ESP_WORM_WIFI_SSID}" STREQUAL "" OR "${ESP_WORM_WIFI_PASSWORD}" STREQUAL "")
-	set(ESP_WORM_TESTS esp_worm)
-	if(TEST hxboot AND "${ESP_SDK_GOLD_PROGRAM}" STREQUAL "esp_worm")
-		list(APPEND ESP_WORM_TESTS hxboot)
-	endif()
-	set_tests_properties(${ESP_WORM_TESTS} PROPERTIES ENVIRONMENT
+	list(PREPEND ESP_WORM_HOST_COMMAND "${CMAKE_COMMAND}" -E env
 		"ESP_SDK_UNUSABLE=${ESP_WORM_WIFI_FILE} is missing, so esp_worm has no Wi-Fi network.")
+endif()
+esp_sdk_program(esp_worm CLIENTS esp_worm
+	COMMAND ${ESP_WORM_HOST_COMMAND} ${ESP_SDK_RUN_COMMAND} --serve esp_worm.hxb
+		--report "${ESP_WORM_DIRECTORY}/report.txt")
+
+# hxboot's test, which comes after, launches the gold program.
+if("${ESP_SDK_GOLD_PROGRAM}" STREQUAL "esp_worm")
+	set(ESP_SDK_GOLD_HOST_COMMAND ${ESP_WORM_HOST_COMMAND})
 endif()

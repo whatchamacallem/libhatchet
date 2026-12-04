@@ -10,7 +10,9 @@
 #include "lwip/sys.h"
 
 extern "C" {
+#include "crypto.h"
 #include "wireguard-platform.h"
+#include "wireguard.h"
 #include "wireguardif.h"
 }
 
@@ -101,9 +103,18 @@ bool esp_worm_tunnel_start(void) {
 	// once no session is left.
 	netif_set_up(&s_tunnel_interface);
 
+	uint8_t preshared_key[WIREGUARD_SESSION_KEY_LEN];
+	size_t preshared_key_size = sizeof preshared_key;
+	if(!wireguard_base64_decode(ESP_WORM_TUNNEL_PRESHARED_KEY, preshared_key, &preshared_key_size)
+			|| preshared_key_size != sizeof preshared_key) {
+		return false;
+	}
 	wireguardif_peer host_peer;
 	wireguardif_peer_init(&host_peer);
-	return s_peer_add(host_peer);
+	host_peer.preshared_key = preshared_key;
+	const bool peer_added = s_peer_add(host_peer);
+	crypto_zero(preshared_key, sizeof preshared_key);
+	return peer_added;
 }
 
 extern "C" bool wireguard_is_under_load(void) {

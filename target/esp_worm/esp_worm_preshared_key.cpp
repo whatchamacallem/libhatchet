@@ -8,6 +8,8 @@
 #include <hx/hxutility.h>
 
 #include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "lwip/udp.h"
 
 extern "C" {
@@ -26,6 +28,15 @@ int esp_worm_dsa_verify(const uint8_t* signature, size_t signature_size, const u
 }
 
 namespace {
+
+// How far the host's first exchange got, in order.
+enum class esp_worm_first_exchange : uint8_t {
+	waiting,
+	refused,
+	verified,
+	mismatched,
+	confirmed
+};
 
 // The FIPS 203 sizes of ML-KEM-768 and FIPS 204 sizes of ML-DSA-65.
 constexpr u16_t c_encapsulation_key_size = 1184u;
@@ -58,6 +69,12 @@ size_t s_signed_key_received;
 uint8_t s_pending_secret[c_secret_size];
 bool s_secret_pending;
 
+// Given once by the signature check and once by the confirm of the first
+// exchange.
+StaticSemaphore_t s_first_exchange_storage;
+SemaphoreHandle_t s_first_exchange_semaphore;
+esp_worm_first_exchange s_first_exchange;
+
 void s_preshared_key_receive(void* receive_context, udp_pcb* udp_control, pbuf* message_buffer,
 		const ip_addr_t* source_address, u16_t source_port) {
 	(void)receive_context;
@@ -78,11 +95,16 @@ void s_preshared_key_receive(void* receive_context, udp_pcb* udp_control, pbuf* 
 		::memcpy(s_signed_key + s_signed_key_received, message_bytes, c_signature_part_size);
 		s_signed_key_received += c_signature_part_size;
 		if(s_signed_key_received == c_signed_key_size) {
+			const bool verified = esp_worm_dsa_verify(s_signed_key + c_encapsulation_key_size,
+				c_signature_size, s_signed_key, c_encapsulation_key_size,
+				reinterpret_cast<const uint8_t*>(c_context), c_context_size, c_signing_key) == 0;
+			if(s_first_exchange == esp_worm_first_exchange::waiting) {
+				s_first_exchange = verified ? esp_worm_first_exchange::verified
+					: esp_worm_first_exchange::refused;
+				xSemaphoreGive(s_first_exchange_semaphore);
+			}
 			pbuf* ciphertext_buffer = hxnil;
-			if(esp_worm_dsa_verify(s_signed_key + c_encapsulation_key_size, c_signature_size,
-					s_signed_key, c_encapsulation_key_size,
-					reinterpret_cast<const uint8_t*>(c_context), c_context_size,
-					c_signing_key) == 0) {
+			if(verified) {
 				ciphertext_buffer = pbuf_alloc(PBUF_TRANSPORT, c_ciphertext_size, PBUF_RAM);
 			}
 			if(ciphertext_buffer != hxnil) {
@@ -109,12 +131,18 @@ void s_preshared_key_receive(void* receive_context, udp_pcb* udp_control, pbuf* 
 		uint8_t confirm[c_secret_size];
 		sha3_256(confirm, confirm_input, sizeof confirm_input);
 		crypto_zero(confirm_input, sizeof confirm_input);
-		if(::memcmp(confirm, message_bytes, sizeof confirm) == 0) {
+		const bool matched = ::memcmp(confirm, message_bytes, sizeof confirm) == 0;
+		if(matched) {
 			// The echo leaves under the session the confirm came in on. wireguard-lwip
 			// does not refer to the peer after passing a packet to ip_input, so the
 			// peer may be replaced here.
 			udp_sendto(udp_control, message_buffer, source_address, source_port);
 			esp_worm_tunnel_set_preshared_key(s_pending_secret);
+		}
+		if(s_first_exchange == esp_worm_first_exchange::verified) {
+			s_first_exchange = matched ? esp_worm_first_exchange::confirmed
+				: esp_worm_first_exchange::mismatched;
+			xSemaphoreGive(s_first_exchange_semaphore);
 		}
 		crypto_zero(s_pending_secret, sizeof s_pending_secret);
 		s_secret_pending = false;
@@ -131,6 +159,19 @@ bool esp_worm_preshared_key_start(void) {
 		return false;
 	}
 	esp_worm_tunnel_bind(*udp_control);
+	s_first_exchange_semaphore = xSemaphoreCreateBinaryStatic(&s_first_exchange_storage);
 	udp_recv(udp_control, s_preshared_key_receive, hxnil);
 	return true;
+}
+
+bool esp_worm_preshared_key_wait_signed(void) {
+	return xSemaphoreTake(s_first_exchange_semaphore,
+			pdMS_TO_TICKS(ESP_WORM_PRESHARED_KEY_WAIT_MS)) == pdTRUE
+		&& s_first_exchange >= esp_worm_first_exchange::verified;
+}
+
+bool esp_worm_preshared_key_wait_confirmed(void) {
+	return xSemaphoreTake(s_first_exchange_semaphore,
+			pdMS_TO_TICKS(ESP_WORM_PRESHARED_KEY_WAIT_MS)) == pdTRUE
+		&& s_first_exchange == esp_worm_first_exchange::confirmed;
 }
