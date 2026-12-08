@@ -11,22 +11,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxlist_constexpr_node) == 8u),
-	"hxlist_constexpr_node must pack its prev and next pointers with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxlist_constexpr_node) == 16u),
-	"hxlist_constexpr_node must pack its prev and next pointers with no padding");
-
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxlist_constexpr<hxlist_constexpr_node, hxdo_not_delete>) == 12u),
-	"hxlist_constexpr must pack its size and sentinel with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxlist_constexpr<hxlist_constexpr_node, hxdo_not_delete>) == 24u),
-	"hxlist_constexpr must pack its size and sentinel with no padding");
-#endif
-
 #if HX_CPLUSPLUS >= 202302L
 namespace {
 

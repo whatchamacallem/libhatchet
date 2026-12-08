@@ -5,6 +5,7 @@
 #include "../include/hx/libhatchet.h"
 #include "../include/hx/hxfile.hpp"
 #include "../include/hx/hxrange.hpp"
+#include "../include/hx/hxthread.hpp"
 
 #include <stdio.h>
 #if defined HX_USE_FLOATING_POINT_TRAPS
@@ -23,6 +24,10 @@ int hxg_init_ver_; // Static initialize to 0.
 
 // Allows observation of asserts. Return true to ignore.
 bool (*hxg_assert_handler)(const char* file, size_t line);
+
+#if HX_USE_THREADS
+hxmutex hxg_log_mutex;
+#endif
 
 // Exception-handling semantics exist in a few places in case they are enabled,
 // but you are advised to use -fno-exceptions. This library does not provide the
@@ -155,7 +160,7 @@ hxattr_weak hxattr_noexcept void hxassert_handler(void) {
 	if(hxg_assert_handler != hxnull && hxg_assert_handler(hxnull, 0)) {
 		return;
 	}
-	hxlog_handler(hxlog_level_assert, "ASSERT_FAIL\n");
+	hxlog_handler(hxlog_level_assert, "ASSERT_FAIL");
 	hxexit(EXIT_FAILURE);
 }
 #endif
@@ -176,36 +181,29 @@ hxattr_weak hxattr_noexcept void hxlog_handler_v(hxlog_level_t level, const char
 		return;
 	}
 
-	// vsnprintf leaves a trailing NUL that may be overwritten below.
+	// The TAP-Protocol prefixes are enabled at all times for ABI stability.
+	static const char* const prefixes[] = { "# ", "# ", "# WARNING ", "# ASSERT_FAIL " };
+
+	// vsnprintf leaves a trailing NUL that is overwritten by the newline below.
 	char line_buf[HX_MAX_LINE];
 	int len = ::vsnprintf(line_buf, HX_MAX_LINE-1, format, args);
 
-	// Do not try to print the format string because it may be corrupt.
-	// Assume "hxlog_handler_v" will not cause recursion when logged.
+	// Do not try to print the format string because it may be corrupt. Assume
+	// "hxlog_handler_v" will not cause recursion when logged.
 	hxassert_hard(len >= 0 && len < ((HX_MAX_LINE)-1), "hxlog_handler_v %zd", static_cast<hxsize_t>(len));
 	len = hxclamp(len, 0, (HX_MAX_LINE)-2);
+	line_buf[len++] = '\n';
 
+#if HX_USE_THREADS
+	const hxunique_lock lock(hxg_log_mutex);
+#endif
 #if HX_USE_FILE_IO
-	hxfile& f = level == hxlog_level_log ? hxout : hxerr;
-	if(level == hxlog_level_warning) {
-		f << "WARNING ";
-		line_buf[len++] = '\n';
-	}
-	else if(level == hxlog_level_assert) {
-		f << "ASSERT_FAIL ";
-		line_buf[len++] = '\n';
-	}
-	f.write(line_buf, static_cast<size_t>(len));
+	hxfile& file = level == hxlog_level_log ? hxout : hxerr;
+	file.write(prefixes[level], ::strlen(prefixes[level]));
+	file.write(line_buf, static_cast<size_t>(len));
 #else
 	// Fall back to stdout when there is no filesystem.
-	if(level == hxlog_level_warning) {
-		::fputs("WARNING ", stdout);
-		line_buf[len++] = '\n';
-	}
-	else if(level == hxlog_level_assert) {
-		::fputs("ASSERT_FAIL ", stdout);
-		line_buf[len++] = '\n';
-	}
+	::fputs(prefixes[level], stdout);
 	::fwrite(line_buf, 1u, static_cast<size_t>(len), stdout);
 #endif
 }

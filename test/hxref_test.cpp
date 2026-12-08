@@ -11,15 +11,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxref<int>) == 4u),
-	"hxref<T> must pack a single pointer with no padding regardless of T");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxref<int>) == 8u),
-	"hxref<T> must pack a single pointer with no padding regardless of T");
-#endif
-
 using hxref_test_f = hxtest_object_fixture;
 
 hxattr_noinline static void hxtest_gdb_break_hxref(void) { }

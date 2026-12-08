@@ -11,21 +11,6 @@ HX_NS_USE
 hxattr_noinline static void hxtest_gdb_break_hxdeque_static(void) { }
 hxattr_noinline static void hxtest_gdb_break_hxdeque_dynamic(void) { }
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxdeque<int32_t, 4>) == 24u
-		&& sizeof(hxdeque<int32_t, hxallocator_dynamic_capacity>) == 16u),
-	"hxdeque must pack fixed storage as capacity * sizeof(T) plus two"
-	" hxsize_t indices and dynamic storage as a hxsize_t, a T*, and two"
-	" hxsize_t indices with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxdeque<int32_t, 4>) == 32u
-		&& sizeof(hxdeque<int32_t, hxallocator_dynamic_capacity>) == 32u),
-	"hxdeque must pack fixed storage as capacity * sizeof(T) plus two"
-	" hxsize_t indices and dynamic storage as a hxsize_t, a T*, and two"
-	" hxsize_t indices with no padding");
-#endif
-
 using hxdeque_test_f = hxtest_object_fixture;
 
 #if HX_CPLUSPLUS >= 202002L

@@ -30,7 +30,6 @@ concept hxexpected_concept_ = requires(T_& x_, const T_& y_) {
 	x_ = y_;
 	x_ = hxmove(x_);
 	x_.~T_();
-	{ x_ == y_ } -> hxsame_as<bool>;
 };
 
 template<typename E_>

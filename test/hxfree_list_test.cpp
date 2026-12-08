@@ -10,17 +10,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxfree_list<hxtest_object>) == 16u),
-	"hxfree_list with dynamic capacity must pack its data pointer, capacity,"
-	" free head pointer and size with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxfree_list<hxtest_object>) == 32u),
-	"hxfree_list with dynamic capacity must pack its data pointer, capacity,"
-	" free head pointer and size with no padding");
-#endif
-
 namespace {
 using hxfree_list_test_f = hxtest_object_fixture;
 

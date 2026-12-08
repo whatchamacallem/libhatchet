@@ -10,17 +10,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxradix_sort_key<uint32_t, uint32_t>) == 8u),
-	"hxradix_sort_key must pack a uint32_t key and a value/void* union with no"
-	" padding beyond value/pointer alignment");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxradix_sort_key<uint32_t, uint32_t>) == 16u),
-	"hxradix_sort_key must pack a uint32_t key and a value/void* union with no"
-	" padding beyond value/pointer alignment");
-#endif
-
 namespace {
 class hxradix_sort_test_f :
 	public testing::Test

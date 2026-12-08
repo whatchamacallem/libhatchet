@@ -25,37 +25,41 @@ HX_PACKAGES_="
 	ninja-build             procps-ng   python3
 "
 
-if command -v emcc >/dev/null 2>&1; then
-	emcc --version
-else
-	echo "error: emcc not found. It must be installed separately." >&2
-fi
-
-# Network access is only required when packages are missing.
-if rpm -q $HX_PACKAGES_ >/dev/null; then
-	echo "packages_already_installed"
-	exit 0
-fi
-
-HX_SUDO_=""
-if [ "$(id -u)" -ne 0 ]; then
-	HX_SUDO_="sudo"
-fi
-
-# Weak dependencies are not required and metadata is always refreshed.
 HX_DNF_OPTIONS_="-y --refresh --setopt=install_weak_deps=False"
+HX_SUDO_=""
 
-$HX_SUDO_ dnf install $HX_DNF_OPTIONS_ epel-release dnf-plugins-core
-$HX_SUDO_ dnf config-manager --set-enabled crb
+install_packages() {
+	local HX_CMD_
+	HX_CMD_=$(echo "$HX_SUDO_ dnf install $HX_DNF_OPTIONS_ $HX_PACKAGES_" \
+		| tr -s '[:space:]' ' ')
+	echo "$HX_CMD_" | fold -s
 
-HX_CMD_=$(echo "$HX_SUDO_ dnf install $HX_DNF_OPTIONS_ $HX_PACKAGES_" \
-	| tr -s '[:space:]' ' ')
-echo "$HX_CMD_" | fold -s
+	$HX_CMD_
+}
 
-$HX_CMD_
+print_versions() {
+	local HX_CMD_
+	for HX_CMD_ in clang cmake doxygen gcc gcovr meson musl-gcc ninja pgrep \
+		python3
+	do
+		echo "$HX_CMD_ --version"
+		$HX_CMD_ --version
+	done
+}
 
-for HX_CMD_ in clang cmake doxygen gcc gcovr meson musl-gcc ninja pgrep python3
-do
-	echo "$HX_CMD_ --version"
-	$HX_CMD_ --version
-done
+main() {
+	if rpm -q $HX_PACKAGES_ >/dev/null; then
+		echo "packages_already_installed"
+		return
+	fi
+
+	[ "$(id -u)" -ne 0 ] && HX_SUDO_="sudo"
+	$HX_SUDO_ dnf install $HX_DNF_OPTIONS_ epel-release dnf-plugins-core
+	$HX_SUDO_ dnf config-manager --set-enabled crb
+	install_packages
+	print_versions
+
+	echo 🪓🪓🪓
+}
+
+main "$@"

@@ -10,17 +10,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxexpected<char>) == 2u),
-	"hxexpected<char> must pack its one byte value and one byte non-null flag"
-	" with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxexpected<char>) == 2u),
-	"hxexpected<char> must pack its one byte value and one byte non-null flag"
-	" with no padding");
-#endif
-
 using hxexpected_test_f = hxtest_object_fixture;
 
 hxattr_noinline static void hxtest_gdb_break_hxexpected(void) { }

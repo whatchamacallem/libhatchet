@@ -36,12 +36,15 @@ if [ "$(uname -s)" = Darwin ]; then
 	exit 1
 fi
 
-for HX_TOOL_ in emcc musl-gcc; do
-	if ! command -v "$HX_TOOL_" > /dev/null 2>&1; then
-		echo "error: $HX_TOOL_ is required and is not installed."
-		exit 1
-	fi
-done
+if [ ! -d "$HOME/emsdk" ]; then
+	echo "error: emsdk is required. Run install_deb.sh --sdks."
+	exit 1
+fi
+
+if ! command -v musl-gcc > /dev/null 2>&1; then
+	echo "error: musl-gcc is required and is not installed."
+	exit 1
+fi
 
 for HX_TOOL_ in gcc clang; do
 	if [ "$("$HX_TOOL_" -m32 -print-file-name=libc.so 2>/dev/null)" = libc.so ]; then
@@ -54,17 +57,12 @@ clear
 
 echo -e "\e[38;5;208mThis will release $HX_TAG_ from $HX_BRANCH_ onto $HX_TARGET_.\e[0m"
 read -ep "Do you want to proceed? [y/n] " -n 1 HX_ANSWER_
-if [ "$HX_ANSWER_" != "y" ] && [ "$HX_ANSWER_" != "Y" ]; then
-	exit 1
-fi
+[ "$HX_ANSWER_" != "y" ] && [ "$HX_ANSWER_" != "Y" ] && exit 1
 
 ./test_all.sh
 
-if ! git diff --quiet || ! git diff --cached --quiet \
-		|| [ -n "$(git ls-files --others --exclude-standard)" ]; then
-	git add .
-	git commit -q -m "$HX_BRANCH_ $HX_TAG_"
-fi
+git add .
+git diff --cached --quiet || git commit -q -m "$HX_BRANCH_ $HX_TAG_"
 git checkout -q "$HX_TARGET_"
 git merge --squash "$HX_BRANCH_"
 git commit -q -m "$HX_TAG_"
@@ -89,6 +87,9 @@ git push -q --force origin "$HX_DOCS_COMMIT_:refs/heads/gh-pages"
 rm -f "$GIT_INDEX_FILE"
 unset GIT_INDEX_FILE
 git update-ref -d "refs/remotes/origin/gh-pages" 2> /dev/null || true
+
+# Don't fetch gh-pages back.
+git config --replace-all remote.origin.fetch '^refs/heads/gh-pages' '^\^refs/heads/gh-pages$'
 git prune --expire=now
 
 echo -e "\e[38;5;208mDone releasing $HX_TAG_ ($HX_DESCRIBE_).\e[0m"

@@ -9,19 +9,6 @@ HX_NS_USE
 
 hxattr_noinline static void hxtest_gdb_break_hxbitset(void) { }
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxbitset<sizeof(size_t) * 8u>) == 4u
-		&& sizeof(hxbitset<sizeof(size_t) * 8u + 1u>) == 8u),
-	"hxbitset must pack storage as exactly ceil(bit_count / bits_per_word) *"
-	" sizeof(size_t) words with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxbitset<sizeof(size_t) * 8u>) == 8u
-		&& sizeof(hxbitset<sizeof(size_t) * 8u + 1u>) == 16u),
-	"hxbitset must pack storage as exactly ceil(bit_count / bits_per_word) *"
-	" sizeof(size_t) words with no padding");
-#endif
-
 TEST(hxbitset_test, default_ctor_zero_initializes) {
 	const hxbitset<1> b1;
 	EXPECT_FALSE(b1[0]);

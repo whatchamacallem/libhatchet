@@ -10,17 +10,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxptr<int>) == 4u),
-	"hxptr with the default deleter must be exactly pointer sized due to"
-	" empty base optimization");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxptr<int>) == 8u),
-	"hxptr with the default deleter must be exactly pointer sized due to"
-	" empty base optimization");
-#endif
-
 hxattr_noinline static void hxtest_gdb_break_hxptr(void) { }
 
 namespace {

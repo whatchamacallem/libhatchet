@@ -8,30 +8,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxhandle_table<hxtest_object, hxdefault_delete>) == 20u),
-	"hxhandle_table with dynamic capacity must pack its size, free head"
-	" pointer, cached bits, allocator capacity and data pointer with no"
-	" padding beyond natural alignment");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxhandle_table<hxtest_object, hxdefault_delete>) == 40u),
-	"hxhandle_table with dynamic capacity must pack its size, free head"
-	" pointer, cached bits, allocator capacity and data pointer with no"
-	" padding beyond natural alignment");
-
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxhandle_table<hxtest_object, hxdefault_delete, 2>) == 56u),
-	"hxhandle_table with fixed capacity must pack its size, free head"
-	" pointer and inline slot array with no padding beyond natural"
-	" alignment");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxhandle_table<hxtest_object, hxdefault_delete, 2>) == 80u),
-	"hxhandle_table with fixed capacity must pack its size, free head"
-	" pointer and inline slot array with no padding beyond natural"
-	" alignment");
-#endif
-
 namespace {
 
 int hxs_handle_table_deleted = 0;

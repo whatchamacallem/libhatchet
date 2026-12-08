@@ -77,6 +77,7 @@ if hxbuild_module
 
 	hxmodule_include_args = ['-I' + meson.project_source_root() / 'include']
 	hxmodule_search_args = _hxis_clang ? ['-fprebuilt-module-path=' + meson.project_build_root()] : []
+	hxmodule_consumer_args = hxmodule_include_args + hxmodule_search_args + (_hxis_clang ? [] : ['-fmodules-ts'])
 
 	# internal
 	_hxmodule_special_args = _hxis_clang ? ['-Wno-include-angled-in-module-purview', '-fdiagnostics-absolute-paths'] : ['-fmodules-ts']
@@ -90,6 +91,13 @@ if hxbuild_module
 		command : _hxcpp.cmd_array() + get_option('cpp_args') + hxm32_arg + hxwarning_args
 			+ hxmodule_include_args + _hxmodule_special_args + _hxmodule_pcm_args
 			+ [ '-c', '@INPUT@', '-o', '@OUTPUT0@', ],
+	)
+
+	libhatchet_dep = declare_dependency(
+		include_directories: hxinclude_directory,
+		sources: libhatchet_module,
+		compile_args: hxm32_arg,
+		link_args: hxm32_arg,
 	)
 else
 	libhatchet = static_library('hatchet',
@@ -105,9 +113,7 @@ else
 	libhatchet_dep = declare_dependency(
 		include_directories: hxinclude_directory,
 		link_with: libhatchet,
+		compile_args: hxm32_arg,
+		link_args: hxm32_arg,
 	)
-endif
-
-if get_option('build_example')
-	subdir('example')
 endif

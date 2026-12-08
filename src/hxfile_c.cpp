@@ -35,12 +35,12 @@ hxfile hxerr(hxfile::open_mode_out, reinterpret_cast<intptr_t>(stdout));
 #endif
 hxfile hxdev_null(hxfile::open_mode_out, static_cast<intptr_t>(0));
 
-hxfile::hxfile(void) {
+hxfile::hxfile(void) noexcept {
 	::memset(static_cast<void*>(this), 0x00, sizeof *this);
 }
 
 // In this version the file is a FILE* reinterpreted as intptr_t.
-hxfile::hxfile(uint8_t mode, intptr_t file) : hxfile() {
+hxfile::hxfile(uint8_t mode, intptr_t file) noexcept : hxfile() {
 	m_file_pimpl_ = file; // does not own.
 	m_open_mode_ = mode;
 }

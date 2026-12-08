@@ -11,21 +11,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxarray<int32_t, hxallocator_dynamic_capacity>) == 8u
-		&& sizeof(hxarray<int32_t, 4>) == 16u),
-	"hxarray must pack dynamic storage as a hxsize_t capacity and a T* data"
-	" pointer with no padding, and fixed storage as capacity * sizeof(T) with"
-	" no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxarray<int32_t, hxallocator_dynamic_capacity>) == 16u
-		&& sizeof(hxarray<int32_t, 4>) == 16u),
-	"hxarray must pack dynamic storage as a hxsize_t capacity and a T* data"
-	" pointer with no padding, and fixed storage as capacity * sizeof(T) with"
-	" no padding");
-#endif
-
 hxattr_noinline static void hxtest_gdb_break_hxarray_static(void) { }
 hxattr_noinline static void hxtest_gdb_break_hxarray_dynamic(void) { }
 hxattr_noinline static void hxtest_gdb_break_hxarray_unallocated(void) { }

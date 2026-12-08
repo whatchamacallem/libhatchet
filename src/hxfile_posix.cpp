@@ -31,12 +31,12 @@ hxfile hxerr(hxfile::open_mode_out, static_cast<intptr_t>(STDOUT_FILENO));
 #endif
 hxfile hxdev_null(hxfile::open_mode_out, static_cast<intptr_t>(-1));
 
-hxfile::hxfile(void) {
+hxfile::hxfile(void) noexcept {
 	::memset(static_cast<void*>(this), 0x00, sizeof *this);
 	m_file_pimpl_ = -1;
 }
 
-hxfile::hxfile(uint8_t mode, intptr_t file) {
+hxfile::hxfile(uint8_t mode, intptr_t file) noexcept {
 	::memset(static_cast<void*>(this), 0x00, sizeof *this);
 	m_open_mode_ = mode;
 	m_file_pimpl_ = file;

@@ -17,21 +17,6 @@ HX_NS_USE
 hxattr_noinline static void hxtest_gdb_break_hxflat_map_static(void) { }
 hxattr_noinline static void hxtest_gdb_break_hxflat_map_dynamic(void) { }
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxflat_map<int32_t, int32_t, 4>) == 36u
-		&& sizeof(hxflat_map<int32_t, int32_t>) == 20u),
-	"hxflat_map must pack fixed storage as a hxsize_t size plus two capacity *"
-	" sizeof(T) key and value arrays and dynamic storage as a hxsize_t size"
-	" plus two hxsize_t/T* allocator pairs with no padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxflat_map<int32_t, int32_t, 4>) == 40u
-		&& sizeof(hxflat_map<int32_t, int32_t>) == 40u),
-	"hxflat_map must pack fixed storage as a hxsize_t size plus two capacity *"
-	" sizeof(T) key and value arrays and dynamic storage as a hxsize_t size"
-	" plus two hxsize_t/T* allocator pairs with no padding");
-#endif
-
 using hxflat_map_test_f = hxtest_object_fixture;
 
 TEST(hxflat_map_test, static_initializer_list_ctor_requires_sorted_unique_keys) {

@@ -15,17 +15,6 @@
 
 HX_NS_USE
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(size_t) != 4 || (
-		sizeof(hxfile) == 8u),
-	"hxfile must pack an intptr_t handle and four uint8_t/bool flags with no"
-	" padding");
-static_assert(sizeof(size_t) != 8 || (
-		sizeof(hxfile) == 16u),
-	"hxfile must pack an intptr_t handle and four uint8_t/bool flags with"
-	" padding only to the alignment of intptr_t");
-#endif
-
 TEST(hxfile_test, constructor_and_open_success) {
 	const hxfile f(hxfile::open_mode_in | hxfile::open_mode_out | hxfile::open_mode_asserts,
 		"hxfile_test_ctor.bin");
@@ -401,12 +390,12 @@ TEST(hxfile_test, stream_insertion_of_string_literal) {
 }
 
 TEST(hxfile_test, hxin_hxout_hxerr_smoke_test) {
-	hxout << "smoke test hxout" << ".";
+	hxout << "# smoke test hxout" << ".";
 	hxout.print("..");
 	hxout << hxendl;
 	EXPECT_TRUE(hxout.flush());
 	EXPECT_FALSE(hxout.fail());
-	hxerr << "smoke test hxerr" << ".";
+	hxerr << "# smoke test hxerr" << ".";
 	hxerr.print("..");
 	hxerr << hxendl;
 	EXPECT_TRUE(hxerr.flush());

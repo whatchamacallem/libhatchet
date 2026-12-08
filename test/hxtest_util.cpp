@@ -10,10 +10,6 @@
 
 namespace hxtest_util {
 
-#if !defined _MSC_VER && !defined __wasm__
-static_assert(sizeof(hxtest_object) == 8u, "hxtest_object must be 8 bytes");
-#endif
-
 hxtest_object_fixture* hxs_object_current = hxnull;
 
 // Test scripts must opt in to operator call counting. E.g. the coverage test

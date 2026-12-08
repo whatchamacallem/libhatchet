@@ -1,5 +1,11 @@
 # Release Notes
 
+## v1.55.0 2020-12-07
+
+- Added non-trivial test projects for the ESP32-C6-LCD-1.3.
+- Removed the Pico 2 target.
+- Modernize bash.
+
 ## v1.54.1 2026-11-01
 
 ```text

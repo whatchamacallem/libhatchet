@@ -3,11 +3,9 @@
 > "Tradition is not the worship of ashes. Tradition is the preservation of
 > fire."
 
-Ports to 1 or two more IoT devices are planned. Bringing up libhatchet on a
-new dev board is easy because it only depends on libc and can be configured
-to avoid unsupported the features.
+Now that an AI can port libhatchet to a new IoT board in a few hours there is
+no reason to maintain build systems and testing for multiple boards.
 
-Another nice feature to have would be TAP-protocol testing and timing support.
+For that reason the Pico 2 build was removed even though it worked fine.
 
-It is also easy to envision a dedicated telemetry tool. A sponsor would help
-with that.
+With that in mind, feel free to send PRs.
