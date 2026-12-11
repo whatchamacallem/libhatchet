@@ -3,6 +3,11 @@
 # This file is licensed under the terms of the LICENSE.md file.
 #
 # exports writes the linker script that links a client against hxesp_sdk.elf.
+# It provides only the symbols named in hxesp_sdk_exports.txt, so that list is
+# everything a client can call. A client that calls anything else does not
+# link. This keeps the card's driver and the calls that delete or open files by
+# path out of reach of client code. It does not stop code that a fault lets an
+# attacker run, which can reach any address.
 # check fails a client that needs a symbol hxesp_sdk does not export or that
 # relies on a weak symbol across the two links, and prints where the client's
 # C++ runtime resolved.
@@ -66,8 +71,16 @@ def hxesp_sdk_symbols_from_elf(elf_file_path: str) -> Dict[str, hxesp_sdk_symbol
 	return global_symbols
 
 
-def hxesp_sdk_exports_script(hxesp_sdk_file_path: str, boot_size: int) -> str:
+def hxesp_sdk_exports_names(exports_file_path: str) -> List[str]:
+	with open(exports_file_path, "r", encoding="ascii") as exports_stream:
+		export_names = [export_line.strip() for export_line in exports_stream]
+	return [export_name for export_name in export_names if export_name]
+
+
+def hxesp_sdk_exports_script(hxesp_sdk_file_path: str, exports_file_path: str,
+		boot_size: int) -> str:
 	hxesp_sdk_symbols = hxesp_sdk_symbols_from_elf(hxesp_sdk_file_path)
+	export_names = hxesp_sdk_exports_names(exports_file_path)
 	client_region = hxesp_sdk_symbols.get("hxesp_sdk_client_region")
 	if client_region is None or client_region.section_index == c_undefined_section:
 		raise ValueError(f"{hxesp_sdk_file_path} does not define hxesp_sdk_client_region")
@@ -85,11 +98,14 @@ def hxesp_sdk_exports_script(hxesp_sdk_file_path: str, boot_size: int) -> str:
 		"}"]
 	# gp holds hxesp_sdk's __global_pointer$. A client does not relax against
 	# it.
-	for symbol_name, hxesp_sdk_symbol in sorted(hxesp_sdk_symbols.items()):
-		if (hxesp_sdk_symbol.section_index != c_undefined_section
-				and hxesp_sdk_symbol.symbol_type != c_thread_local_type
-				and symbol_name != "__global_pointer$"):
-			script_lines.append(f"PROVIDE(\"{symbol_name}\" = {hxesp_sdk_symbol.symbol_value:#x});")
+	for symbol_name in sorted(set(export_names)):
+		hxesp_sdk_symbol = hxesp_sdk_symbols.get(symbol_name)
+		if (hxesp_sdk_symbol is None or hxesp_sdk_symbol.section_index == c_undefined_section
+				or hxesp_sdk_symbol.symbol_type == c_thread_local_type
+				or symbol_name == "__global_pointer$"):
+			raise ValueError(f"{hxesp_sdk_file_path} does not define {symbol_name}, which "
+				f"{exports_file_path} lists")
+		script_lines.append(f"PROVIDE(\"{symbol_name}\" = {hxesp_sdk_symbol.symbol_value:#x});")
 	return "\n".join(script_lines) + "\n"
 
 
@@ -133,10 +149,11 @@ def hxesp_sdk_exports_main(command_arguments: Sequence[str]) -> int:
 		description="Links the clients of hxesp_sdk against hxesp_sdk.elf.")
 	command_parsers = argument_parser.add_subparsers(dest="command_name", required=True)
 	exports_parser = command_parsers.add_parser("exports",
-		help="writes the client regions and a PROVIDE for each symbol of hxesp_sdk")
+		help="writes the client regions and a PROVIDE for each exported symbol of hxesp_sdk")
 	exports_parser.add_argument("--boot-size", required=True, metavar="<bytes>",
 		type=lambda size_text: int(size_text, 0), help="the size of hxesp_boot's slice")
 	exports_parser.add_argument("hxesp_sdk_file_path", metavar="<hxesp_sdk.elf>")
+	exports_parser.add_argument("exports_file_path", metavar="<hxesp_sdk_exports.txt>")
 	exports_parser.add_argument("script_file_path", metavar="<out.ld>")
 	check_parser = command_parsers.add_parser("check",
 		help="fails a client that does not link correctly with hxesp_sdk")
@@ -148,8 +165,10 @@ def hxesp_sdk_exports_main(command_arguments: Sequence[str]) -> int:
 	try:
 		if command_name == "exports":
 			boot_size: int = parsed_arguments.boot_size
+			exports_file_path: str = parsed_arguments.exports_file_path
 			script_file_path: str = parsed_arguments.script_file_path
-			script_text = hxesp_sdk_exports_script(hxesp_sdk_file_path, boot_size)
+			script_text = hxesp_sdk_exports_script(hxesp_sdk_file_path, exports_file_path,
+				boot_size)
 			with open(script_file_path, "w", encoding="ascii") as script_stream:
 				script_stream.write(script_text)
 			return 0

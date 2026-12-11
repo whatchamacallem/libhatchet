@@ -108,7 +108,8 @@ hxesp_sdk_client(hxesp_worm MEMORY_REGION image
 		# libhatchet formats a log line on the stack, which may be lwIP's.
 		HX_MAX_LINE=256
 		HX_USE_CONSOLE=0
-		HX_USE_FILE_IO=2
+		# The store is the only way to the card. libhatchet logs to stdout.
+		HX_USE_FILE_IO=0
 		HX_USE_LOGGING=1
 		HX_USE_PROFILER=0
 		HX_USE_SLAB_ALLOCATOR=0
