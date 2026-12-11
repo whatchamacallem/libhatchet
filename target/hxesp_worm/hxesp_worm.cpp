@@ -153,12 +153,17 @@ bool hxesp_store_start(void) {
 		static_cast<size_t>(comment_line.size_bytes()), "# records %u in %u ms chain ",
 		static_cast<unsigned int>(s_store.record_count()),
 		static_cast<unsigned int>(start_milliseconds));
+	// The hex digits and the newline are written by hand, so the length is
+	// checked once against all of them.
+	TAP_CHECK(line_length > 0
+		&& static_cast<hxsize_t>(line_length) + 2u * c_hxesp_worm_sha256_size + 1u
+			<= comment_line.size());
+	static const char c_hex_digits[] = "0123456789abcdef";
 	for(hxsize_t byte_index = 0; byte_index < c_hxesp_worm_sha256_size; ++byte_index) {
-		line_length += ::snprintf(comment_line.data() + line_length,
-			static_cast<size_t>(comment_line.size_bytes() - line_length), "%02x",
-			static_cast<unsigned int>(s_store.chain()[byte_index]));
+		const uint8_t chain_byte = s_store.chain()[byte_index];
+		comment_line[line_length++] = c_hex_digits[chain_byte >> 4];
+		comment_line[line_length++] = c_hex_digits[chain_byte & 0x0fu];
 	}
-	hxassertf(line_length > 0 && line_length < comment_line.size() - 1, "hxesp_store_start");
 	comment_line[line_length++] = '\n';
 	hxesp_boot_port_write(comment_line.data(), static_cast<size_t>(line_length));
 	return store_writable;
