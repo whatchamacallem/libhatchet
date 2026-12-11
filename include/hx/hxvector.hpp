@@ -78,7 +78,7 @@ private:
 /// - `capacity` : Maximum element count or `hxallocator_dynamic_capacity` for
 ///   dynamic storage.
 template<hxvector_concept_ T_, hxsize_t capacity_=hxallocator_dynamic_capacity>
-class hxvector : private hxallocator<T_, capacity_> {
+class hxattr_owner hxvector : private hxallocator<T_, capacity_> {
 public:
 	/// Random access iterator.
 	using iterator = T_*;

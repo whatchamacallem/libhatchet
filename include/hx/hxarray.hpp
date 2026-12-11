@@ -54,7 +54,7 @@ struct hxis_hxarray_<hxarray<T_, capacity_> > : public hxtrue_t { };
 /// - `capacity` : Fixed element count or `hxallocator_dynamic_capacity` for
 ///   heap-allocated storage set once by `reserve`.
 template<hxarray_concept_ T_, hxsize_t capacity_=hxallocator_dynamic_capacity>
-class hxarray : private hxallocator<T_, capacity_> {
+class hxattr_owner hxarray : private hxallocator<T_, capacity_> {
 public:
 	/// `iterator` - Random access iterator.
 	using iterator = T_*;
