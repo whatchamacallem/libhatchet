@@ -6,7 +6,7 @@
 # that hxesp_sdk links them.
 
 idf_component_register(
-	SRCS hxesp_sdk.cpp
+	SRCS hxesp_sdk.cpp hxesp_sdk_card.cpp
 	PRIV_INCLUDE_DIRS ../../hxesp_boot/loader ../../../include
 	PRIV_REQUIRES esp_app_format esp_driver_gpio esp_driver_sdspi
 		esp_driver_spi esp_driver_usb_serial_jtag esp_event esp_hw_support esp_lcd esp_netif
