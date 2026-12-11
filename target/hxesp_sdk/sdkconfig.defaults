@@ -51,3 +51,8 @@ CONFIG_FATFS_USE_LABEL=y
 # start.
 CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
 CONFIG_ESP_WIFI_NVS_ENABLED=n
+
+# A canary on each function with a local array or a local whose address is
+# taken, in hxesp_sdk and in every client, which get ESP-IDF's compile options.
+# An overrun of one stops the chip instead of returning through what it wrote.
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
