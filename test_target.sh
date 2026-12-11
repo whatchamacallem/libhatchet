@@ -118,7 +118,7 @@ test_meson() {
 
 test_esp() {
 	HX_STATUS_=0
-	target/test_esp.sh --gold $HX_VERBOSE_ || HX_STATUS_=$?
+	env -u POSIXLY_CORRECT target/test_esp.sh --gold $HX_VERBOSE_ || HX_STATUS_=$?
 	if [ "$HX_STATUS_" = 77 ]; then
 		echo "target/test_esp.sh skipped."
 	elif [ "$HX_STATUS_" != 0 ]; then

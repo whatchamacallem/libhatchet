@@ -23,5 +23,4 @@ endif
 executable('hxtest_target', test_target_source,
 	dependencies : libhatchet.get_variable('libhatchet_dep'),
 	cpp_args : hxwarning_args,
-	link_language : 'cpp',
 )
