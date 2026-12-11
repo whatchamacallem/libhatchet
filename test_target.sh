@@ -84,7 +84,7 @@ build_and_test_with_meson() {
 	ln -s "$PWD" build/project/subprojects/libhatchet
 
 	run_quietly meson setup build/meson build/project --buildtype=debug -Dc_args="$HX_C_FLAGS_" \
-		-Dcpp_args="$HX_CPP_FLAGS_" -Dcpp_link_args="$HX_LINK_FLAGS_" "$@"
+		-Dcpp_args="$HX_CPP_FLAGS_" -Dc_link_args="$HX_LINK_FLAGS_" -Dcpp_link_args="$HX_LINK_FLAGS_" "$@"
 	run_quietly ninja -v -C build/meson -j "$HX_JOBS_"
 
 	# The link lets the .vscode configuration debug it as build/hxtest.
