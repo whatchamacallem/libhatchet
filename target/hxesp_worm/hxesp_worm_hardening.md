@@ -19,30 +19,72 @@ detected afterwards.
 
 ### The device has no way to delete
 
-- `hxesp_worm_store` only creates files with `O_CREAT | O_EXCL` and reads them.
-  It has no delete, rename, truncate, append or seek. A name that exists is
-  refused before any byte of it changes.
+- `hxesp_worm_store` only creates files with `O_CREAT | O_EXCL`, creates
+  folders and reads files. It has no delete, rename, truncate, append or seek.
+  A name that exists is refused before any byte of it changes.
 - A transfer that does not finish, or whose write fails, is left on the card
   under its name, uncommitted, and the name stays taken. The old file server
   deleted partial uploads, which was a delete path reachable from the network.
 - A finished transfer is committed by creating a second file, a commit record
-  `+00000001`, `+00000002` and so on. Each holds the file's name, size and
-  SHA-256 and a chain value that hashes the previous record's chain with this
-  record. The format is in `hxesp_worm_store.hpp`.
-- At start the store reads every record, rebuilds each line byte for byte,
-  checks the chain and checks that each named file opens. It also looks one
-  record past the end for a gap. Any fault leaves the store read only until the
-  card is examined on a PC. Reads still work.
+  `+00000001`, `+00000002` and so on, in folders of 1000 (`+00000/`,
+  `+00001/`). Each holds the file's name, size and SHA-256 and a chain value
+  that hashes the previous record's chain with this record. The format is in
+  `hxesp_worm_store.hpp`.
+- At start the store finds the last record by searching for the highest that
+  exists, and checks that the two after it do not, which finds a deleted first
+  record and most gaps. The last record must rebuild byte for byte from the
+  chain of the one before it and follow it in order, and its files must check
+  as below. Any fault leaves the store read only until the card is examined on
+  a PC. Reads still work.
+- The full check of every record and file is the verifier's, against a chain
+  kept off the card. The chain has no key, so anyone who can write the card
+  can write a new chain that checks; only a chain held elsewhere proves
+  anything. Checking every record on the device took about 130 card reads per
+  record, some 20 minutes per 10000 uploads, for no protection the verifier
+  does not give.
 - Free space less `HXESP_WORM_STORE_RESERVE_BYTES` (1 MiB) bounds each write,
   so the records always have room.
 - The LCD shows the record count, the first 4 bytes of the chain, and green or
-  red for writable or read only. The TAP report has the full chain.
+  red for writable or read only. The TAP report has the full chain and how
+  long the start took.
+
+### Uploads are a manifest and an archive
+
+Every upload is two files named by the Unix time of the upload in 8 uppercase
+hexadecimal digits, which keeps each name 8.3:
+
+    69A1B2C3.MAN   the client's manifest, sent first
+    69A1B2C3.TXZ   the archive, sent next
+
+Both go in the folder of their month in UTC, such as `202612/`. The device
+never looks inside an archive. It checks only:
+
+- the name's form, uppercase only, as FAT folds case;
+- that a manifest's time is later than the last upload's;
+- that an archive is the very next upload after its own manifest;
+- that a manifest starts with `hxesp_worm manifest 1 <size> <sha256>` and is
+  at most `HXESP_WORM_STORE_MANIFEST_MAX` (1 MiB);
+- that an archive has exactly that size and SHA-256.
+
+An upload that fails a check is left uncommitted and the store goes on. So
+every committed archive is the one its committed manifest names. The rest of
+the manifest is the client's list of what the archive holds. The device stores
+it and sends it back on request, so a client can see what a backup holds
+without fetching the archive. The list is the client's claim: the device
+cannot check it, and `hxesp_worm_verify.py --listings` checks it on a PC.
+`hxesp_worm_pack.py` makes both files.
+
+Decoding archives on the device was measured and turned down. XZ Embedded with
+a 64 KiB dictionary limit needs about 95 KB of RAM and puts the xz and tar
+parsers in what an authenticated peer reaches. Tar has no index, so listing an
+archive later means decoding all of it. The measurements are kept below.
 
 ### The link boundary
 
 hxesp_sdk is the factory app and the only code that holds the card driver.
-`hxesp_sdk_card.hpp` gives clients mount, create new, open to read and free
-space, with names restricted to `[A-Za-z0-9._+-]`, not starting with `.`.
+`hxesp_sdk_card.hpp` gives clients mount, create new, create folder, open to
+read and free space, with names restricted to `[A-Za-z0-9._+-]` and at most one
+`/`, no part starting with `.`. There is no listing, delete or rename.
 
 `hxesp_sdk_exports.py` now provides a client only the symbols listed in
 `hxesp_sdk_exports.txt`, and a client links with unresolved symbols as errors.
@@ -70,40 +112,61 @@ so there is no W^X.
   datagram's length. The file server drops datagrams shorter than 4 bytes
   before lwIP parses them.
 - TFTP requires octet mode, and file names are checked by both the store and
-  hxesp_sdk.
+  hxesp_sdk. hxesp_sdk takes a name with at most one folder, each part not
+  starting with `.`, and creates a folder only in the root.
 
 ## Tests
 
 `target/hxesp_worm/test/test_store.sh` (POSIX sh) builds the store, SHA-256 and
 the host side of `hxesp_sdk_card.cpp` with g++ and clang++, with ASan and UBSan
-where available, and runs them on a directory standing in for the card:
+where available, and runs 15 tests on a directory standing in for the card:
 
 - SHA-256 against the FIPS 180-4 examples and one million `a` in uneven parts.
-- Write and read back sizes 0, 1, 511, 512, 513, 1536 and 70000. A restart
-  finds the same count and chain.
-- Overwriting a file or a record is refused and changes nothing. Records can
-  be read and never written.
-- 17 invalid names, including `../x`, `a/b`, `.x`, `x.`, `+1` and 21
-  characters, are refused for reading and writing.
-- An aborted write leaves its partial file, takes its name and adds no record.
+- Uploads of 0, 1, 511, 512, 513, 1536 and 70000 bytes read back the same, and
+  the manifest comes back as sent. A restart finds the same count and chain.
+- Month folders at 1970-01, 2000-02-29 and 03-01, 2025-12, 2026-01, 2100-02-28
+  and 03-01 (2100 is not a leap year) and 0xFFFFFFFF in 2106-02. Nothing is
+  later than 0xFFFFFFFF.
+- 501 uploads put record 1000 in the second record folder, and deleting it is
+  found at start.
+- Order: an archive with no manifest, a manifest not later than the last
+  upload, and the archive of a manifest that a later manifest passed are all
+  refused.
+- 8 malformed manifest first lines are not committed. Archives with a wrong
+  byte, one byte short and one byte long are not committed. A manifest past
+  1 MiB is cut off and not committed. The store stays writable after each.
+- Overwriting an upload or a record is refused and changes nothing. Records
+  can be read and never written.
+- 23 invalid upload names and 14 invalid card names, such as `../x`, `a//b`,
+  `a/b/c`, `a/.b`, lowercase hex and 33 characters, are refused. `mkdir` takes
+  no `/` and fails on a name that exists.
+- An aborted manifest or archive leaves its partial file, takes its name and
+  adds no record.
 - A write past the reserve fails, and a transfer that then reports it finished
   is not committed.
-- Each of these makes the start fail and the store read only: a changed byte in
-  a record, a changed newline, a truncated record, an emptied record, a deleted
-  middle record, a deleted first record, a deleted file, and a record rewritten
-  to name another file.
-- Deleting the last record is not detected on the device, as nothing left on
-  the card shows it. The verifier sees it when given the earlier chain.
+- Each of 13 changes makes the start fail and the store read only: a changed
+  byte, newline or chain in the last two records, a truncated, emptied or
+  deleted record among them, a deleted first record, the last archive or
+  manifest deleted, the last manifest's size or hash changed, a record after a
+  gap, a changed byte in a last manifest whose archive has not come, and a last
+  record rewritten to name another file.
+- Changes before the last two records are not found at start, and the store
+  still refuses to write over their names. Deleting the last record is not
+  found on the device either. The verifier finds both.
 
 `hxesp_worm_verify.py` checks a copy of the card, or the device over TFTP. The
-script also checks that it refuses a changed file, an appended byte, a deleted
-first record, a deleted last record given the earlier chain, and an unknown
-chain.
+script checks that it refuses a changed archive, an appended manifest byte, a
+deleted first record, a deleted middle record given the earlier chain, and an
+unknown chain. Then two uploads made by `hxesp_worm_pack.py` go through the
+store and pass `--listings`, and a third whose list names a file its archive
+does not hold is committed by the store and refused by `--listings`.
 
-`target/test_esp.sh` now also checks on hardware that a put over an existing
-file or over `+00000001` changes nothing, then runs the verifier over TFTP with
-the chain saved by the previous run. It has not been run, because no board is
-attached here. The firmware builds with ESP-IDF v6.1.1.
+`target/test_esp.sh` now uploads each test size as a manifest and an archive
+and reads both back, then checks on hardware that a put over an existing
+archive or over `+00000001` changes nothing and that an archive with no
+manifest is refused, then runs the verifier over TFTP with the chain saved by
+the previous run. It has not been run, because no board is attached here. The
+firmware builds with ESP-IDF v6.1.1.
 
 The link boundary was checked by adding a client source that calls `remove`,
 `open` and `unlink`: the link fails with an undefined reference to each.
@@ -113,36 +176,50 @@ The link boundary was checked by adding a client source that calls `remove`,
 ESP-IDF v6.1.1's FatFs, with its configuration from this sdkconfig, was built
 on a PC against an 8 GiB FAT32 image with 32 KiB clusters and filled with the
 store's pattern. Sector reads are counted. Each read over SDSPI is estimated at
-0.5 to 1 ms, which needs measuring on the board. The store's start now reports
-how long it took in the TAP report.
+0.5 to 1 ms, which needs measuring on the board. The TAP report gives the
+start's time.
 
-| Uploads in one directory | Sector reads per upload | Sector reads for the start | Start at 0.5 ms a read |
+With everything in one folder, as before:
+
+| Uploads in one folder | Sector reads per upload | Sector reads for a full start | Start at 0.5 ms a read |
 | --- | --- | --- | --- |
 | 100 | 99 | 1965 | 1 s |
 | 1000 | 957 | 188770 | 94 s |
 | 5000 | 4779 | 4714500 | 39 min |
 | 20000 | 19103 | 75420000 | 10 h |
 
-- **The directory fills.** FAT32 allows 65536 entries in a directory. A name
-  that is not 8.3 takes 2 or 3 entries. The current names fill the root at
-  21845 uploads. Decimal timestamp names such as `1797000000.txz` fill it at
-  13107, and their creates cost 2.5 times as many reads, because FatFs searches
-  for a free short name. Names that are 8.3, such as `69A1B2C3.TXZ` with a
-  record `00000001.HXR`, reach 32768 uploads at the lowest cost.
-- **Every lookup reads the directory from its start,** so each upload costs
-  time in proportion to the uploads before it, and the start, which opens every
-  record and file, costs time in proportion to its square.
-- **The fix is directories.** One directory for every 1024 uploads, or one per
-  month of a timestamp name, keeps each lookup to about 1000 reads, removes the
-  entry limit, and lets the start check the last directory and the one record
-  before it. The verifier still checks everything. This needs a create-only
-  `mkdir` in hxesp_sdk and longer TFTP names (lwIP's `TFTP_MAX_FILENAME_LEN`).
+With month folders and records in folders of 1000, where an upload is a
+manifest and an archive:
+
+| Uploads | Uploads a month | Reads to create one file and its record | Reads to open every record and file | Reads for the start by search |
+| --- | --- | --- | --- | --- |
+| 5000 | 100 | 93 | 325188 | |
+| 5000 | 1000 | 327 | 1300155 | |
+| 5000 | 5000 | 703 | 3381733 | |
+| 1000 | 1000 | | | 969 |
+| 10000 | 1000 | | | 958 |
+| 50000 | 1000 | 293 | 13280547 | 1491 |
+
+What is fixed and what is left:
+
+- **A folder fills.** FAT32 allows 65536 entries in a folder, and an 8.3 name
+  takes one. An upload is two files, so a month holds 32767 uploads, one every
+  82 seconds all month.
+  Past that the month's uploads are refused and the store stays writable for
+  the next month. A record folder holds 1000 records, 2 entries each.
+- **Each lookup reads its folder from the start,** so an upload costs reads in
+  proportion to the uploads already in its month, about 0.3 s for both files
+  at 1000 a month. The start is now a search, about 1500 reads, under a second, at 50000
+  uploads, plus hashing a last manifest whose archive has not come.
 - **The card fills.** That is the nature of a WORM store. The reserve keeps the
   records consistent and the store refuses writes once it is reached. A peer
-  with valid keys can fill it on purpose. A rate limit on the device, which
-  has its own uptime clock, would slow that, for example a number of uploads
-  and bytes per hour. It costs nothing for a backup that sends one archive per
-  run.
+  with valid keys can fill it on purpose. A rate limit on the device, which has
+  its own uptime clock, would slow that, for example a number of uploads and
+  bytes per hour. It costs nothing for a backup that sends one archive per run.
+  It is not built yet.
+- **The time is the client's word.** The device has no trusted clock. A peer
+  with keys can upload with time 0xFFFFFFFF and block every later upload until
+  the card is changed, which is no worse than filling the card.
 - **Large files.** FAT32 limits a file to 4 GiB less a byte, and exFAT is off in
   this ESP-IDF's FatFs. TFTP's block number is 16 bits, so a file over 32 MiB
   depends on the client and lwIP both rolling over at 65535. lwIP does, and
@@ -150,10 +227,9 @@ how long it took in the TAP report.
   trip, so a large archive takes hours over Wi-Fi. RFC 2348 `blksize` and RFC
   7440 `windowsize` would help, with a patched server and Adrian's client.
 
-## Timestamp-named .txz uploads
+## Decoding archives on the device, measured
 
-The proposal: every upload is a `.txz` named by the Unix time of the transfer,
-and the device lists each archive's contents as a directory.
+The first proposal had the device list each archive's contents as a folder.
 
 Measured with XZ Embedded (tukaani-project/xz-embedded at 52f2742) fed 512 bytes
 at a time, as TFTP delivers them, with a tar header parser, on 14 MB of source
@@ -181,23 +257,9 @@ it, minutes for a large archive bounded by the card's read speed. On-device
 listing is only practical if the device parses each archive while it arrives
 and writes an index file, committed by the same record.
 
-Decision, for Adrian:
-
-1. **Recommended now.** Accept timestamp-named uploads, with the time in 8
-   hexadecimal digits so the name is 8.3 (`69A1B2C3.TXZ`). The device checks
-   the name's format, that its time is later than the last committed one, and
-   the six byte xz magic, and stores the bytes unparsed. Listing an archive is
-   done on the PC, by the verifier or the client. This keeps the attack surface
-   where it is, fewer and larger files ease every limit above, and a later time
-   than the last commit stops back-dated inserts. A peer with keys could
-   commit a time far in the future and block later uploads, which is no worse
-   than filling the card. The time is the client's word, as the device has no
-   trusted clock.
-2. **Possible later.** Decode during upload with XZ Embedded and a 64 KiB
-   dictionary limit, and commit an index. It adds the xz and tar parsers to
-   what an authenticated peer reaches, and about 95 KB of RAM. The `# free
-   heap` line of a hardware run says whether that fits.
-3. **Not recommended.** Decoding an archive whenever it is listed.
+Adrian chose to keep decoding off the device and to have the client send a
+manifest with each archive, as described under "Uploads are a manifest and an
+archive".
 
 ## Still open
 
@@ -215,5 +277,6 @@ Decision, for Adrian:
 - **Physical access to the card** can change anything. The chain makes it
   detectable when the host kept an earlier chain. A hard guarantee needs a card
   or controller that enforces write once.
-- **Scaling** as in "Too many uploads": the directory limit, quadratic start
-  time and no rate limit are not fixed yet.
+- **No rate limit,** a month's 32767 uploads, and a far future time blocking
+  later uploads, as in "Too many uploads".
+- **Records before the last two** are checked by the verifier, not at start.

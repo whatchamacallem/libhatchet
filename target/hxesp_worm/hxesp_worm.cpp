@@ -138,13 +138,14 @@ bool hxesp_card_mount(void) {
 	return true;
 }
 
-// Fails when a commit record is wrong or its file is missing. The store then
-// takes no writes, and the rest of the tests still run.
+// Fails when one of the last two commit records is wrong, a file of theirs is
+// wrong or missing, or a record is missing. The store then takes no writes, and
+// the rest of the tests still run.
 bool hxesp_store_start(void) {
 	TAP_CHECK(s_card_mounted);
 	s_store_started = true;
-	// The time grows with the square of the record count, because FatFs finds
-	// a name by reading the directory from its start.
+	// The time grows with the logarithm of the record count, and with the
+	// size of the last manifest when its archive has not come.
 	const u32_t start_time = sys_now();
 	const bool store_writable = s_store.start();
 	const u32_t start_milliseconds = sys_now() - start_time;

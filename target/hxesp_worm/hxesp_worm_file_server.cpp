@@ -10,7 +10,7 @@ extern "C" {
 #include "lwip/apps/tftp_server.h"
 }
 
-static_assert(HXESP_WORM_STORE_NAME_MAX == TFTP_MAX_FILENAME_LEN);
+static_assert(c_hxesp_worm_store_name_length <= TFTP_MAX_FILENAME_LEN);
 
 namespace {
 

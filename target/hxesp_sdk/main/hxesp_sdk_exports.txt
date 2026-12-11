@@ -50,6 +50,7 @@ gpio_set_direction
 gpio_set_level
 hxesp_sdk_card_create
 hxesp_sdk_card_free
+hxesp_sdk_card_mkdir
 hxesp_sdk_card_mount
 hxesp_sdk_card_name_valid
 hxesp_sdk_card_open

@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #if defined ESP_PLATFORM
@@ -52,17 +53,43 @@ bool hxesp_sdk_card_path(const char* name, char (&path)[c_hxesp_sdk_card_path_si
 extern "C" {
 
 bool hxesp_sdk_card_name_valid(const char* name) {
-	if(name == nullptr || name[0] == '\0' || name[0] == '.') {
+	if(name == nullptr) {
 		return false;
 	}
+	// Each part, before and after a '/', is not empty and does not start with
+	// '.'. There is at most one '/'.
+	bool part_start = true;
+	size_t slash_count = 0u;
 	size_t name_length = 0u;
 	for(; name[name_length] != '\0'; ++name_length) {
-		if(name_length == HXESP_SDK_CARD_NAME_MAX
-				|| !hxesp_sdk_card_character_valid(name[name_length])) {
+		const char name_character = name[name_length];
+		if(name_length == HXESP_SDK_CARD_NAME_MAX) {
 			return false;
 		}
+		if(name_character == '/') {
+			if(part_start || ++slash_count > 1u) {
+				return false;
+			}
+			part_start = true;
+			continue;
+		}
+		if(!hxesp_sdk_card_character_valid(name_character)
+				|| (part_start && name_character == '.')) {
+			return false;
+		}
+		part_start = false;
 	}
-	return true;
+	return !part_start;
+}
+
+int hxesp_sdk_card_mkdir(const char* name) {
+	char path[c_hxesp_sdk_card_path_size];
+	if(name == nullptr || ::strchr(name, '/') != nullptr || !hxesp_sdk_card_path(name, path)) {
+		errno = EINVAL;
+		return -1;
+	}
+	// FatFs's f_mkdir fails with FR_EXIST, EEXIST here, on a name that exists.
+	return ::mkdir(path, 0777);
 }
 
 int hxesp_sdk_card_create(const char* name) {

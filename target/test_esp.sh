@@ -371,45 +371,58 @@ except TimeoutError:
 		"$FORGED_SIGNATURE_FILE"
 }
 
-# Runs in the namespace. A name is written once and lwIP takes 20 characters,
-# so each file goes to a new short name. tftp-hpa can exit with 0 after a
-# failed transfer, so cmp decides.
+# Runs in the namespace. Each upload is a manifest and then its archive, named
+# by a time later than the last upload's, so each run uses times from now on.
+# hxesp_worm never looks inside an archive, so random bytes of each size stand
+# in for one. tftp-hpa can exit with 0 after a failed transfer, so cmp decides.
 session_transfer() {
 	# session_worm uses it too.
-	NAME_STEM="$EPOCHSECONDS"
+	UPLOAD_TIME="$EPOCHSECONDS"
 	local FILE_INDEX=0
 	local TRANSFER_SIZE
 	for TRANSFER_SIZE in "${TRANSFER_SIZES[@]}"; do
 		local SOURCE_FILE="$WORK_DIRECTORY/source_$TRANSFER_SIZE.bin"
-		local REMOTE_NAME="${NAME_STEM}_$FILE_INDEX.bin"
-		local RETURNED_FILE="$WORK_DIRECTORY/returned_$FILE_INDEX.bin"
+		local NAME_STEM
+		NAME_STEM=$(printf '%08X' $((UPLOAD_TIME + FILE_INDEX)))
 		FILE_INDEX=$((FILE_INDEX + 1))
-		echo "Putting $SOURCE_FILE ($TRANSFER_SIZE bytes) as $REMOTE_NAME..."
-		if ! tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c put "$SOURCE_FILE" "$REMOTE_NAME"; then
-			echo "error: The put of $REMOTE_NAME failed." >&2
-			exit 1
-		fi
-		rm -f "$RETURNED_FILE"
-		if ! tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c get "$REMOTE_NAME" "$RETURNED_FILE"; then
-			echo "error: The get of $REMOTE_NAME failed." >&2
-			exit 1
-		fi
-		if ! cmp "$SOURCE_FILE" "$RETURNED_FILE"; then
-			echo "error: $REMOTE_NAME did not come back the same." >&2
-			exit 1
-		fi
-		echo "$REMOTE_NAME came back the same."
+		local MANIFEST_FILE="$WORK_DIRECTORY/$NAME_STEM.MAN"
+		local SOURCE_HASH
+		SOURCE_HASH=$(sha256sum "$SOURCE_FILE" | cut -c 1-64)
+		printf 'hxesp_worm manifest 1 %s %s\nf 0644 %s 0 source_%s.bin\n' "$TRANSFER_SIZE" \
+			"$SOURCE_HASH" "$TRANSFER_SIZE" "$TRANSFER_SIZE" > "$MANIFEST_FILE"
+		local LOCAL_FILE REMOTE_NAME
+		for LOCAL_FILE in "$MANIFEST_FILE" "$SOURCE_FILE"; do
+			REMOTE_NAME="$NAME_STEM.TXZ"
+			[[ "$LOCAL_FILE" == "$MANIFEST_FILE" ]] && REMOTE_NAME="$NAME_STEM.MAN"
+			local RETURNED_FILE="$WORK_DIRECTORY/returned_$REMOTE_NAME"
+			echo "Putting $LOCAL_FILE ($(stat -c %s "$LOCAL_FILE") bytes) as $REMOTE_NAME..."
+			if ! tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c put "$LOCAL_FILE" "$REMOTE_NAME"; then
+				echo "error: The put of $REMOTE_NAME failed." >&2
+				exit 1
+			fi
+			rm -f "$RETURNED_FILE"
+			if ! tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c get "$REMOTE_NAME" "$RETURNED_FILE"; then
+				echo "error: The get of $REMOTE_NAME failed." >&2
+				exit 1
+			fi
+			if ! cmp "$LOCAL_FILE" "$RETURNED_FILE"; then
+				echo "error: $REMOTE_NAME did not come back the same." >&2
+				exit 1
+			fi
+			echo "$REMOTE_NAME came back the same."
+		done
 	done
 	wg show hxesp_worm0
 }
 
-# Runs in the namespace. A put over a name that exists, or over a commit
-# record, changes nothing. Then hxesp_worm_verify.py reads every record and file
-# back and checks them, and that the chain of the last run is still one of the
-# records' chains. Delete build/esp32c6/hxesp_worm_chain.txt after changing
-# cards.
+# Runs in the namespace. A put over an upload or a commit record changes
+# nothing, and an archive with no manifest before it is refused. Then
+# hxesp_worm_verify.py reads every record and file back and checks them, and
+# that the chain of the last run is still one of the records' chains. Delete
+# build/esp32c6/hxesp_worm_chain.txt after changing cards.
 session_worm() {
-	local FIRST_NAME="${NAME_STEM}_0.bin"
+	local FIRST_NAME
+	FIRST_NAME="$(printf '%08X' "$UPLOAD_TIME").TXZ"
 	local OTHER_FILE="$WORK_DIRECTORY/source_${TRANSFER_SIZES[1]}.bin"
 	local RETURNED_FILE="$WORK_DIRECTORY/returned_again.bin"
 	local TARGET_NAME
@@ -425,6 +438,16 @@ session_worm() {
 		fi
 		echo "A put over $TARGET_NAME changed nothing."
 	done
+	local LONE_NAME
+	LONE_NAME="$(printf '%08X' $((UPLOAD_TIME + 100))).TXZ"
+	rm -f "$RETURNED_FILE"
+	tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c put "$OTHER_FILE" "$LONE_NAME" || true
+	tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c get "$LONE_NAME" "$RETURNED_FILE" || true
+	if [[ -s "$RETURNED_FILE" ]]; then
+		echo "error: hxesp_worm took $LONE_NAME with no manifest before it." >&2
+		exit 1
+	fi
+	echo "hxesp_worm refused $LONE_NAME with no manifest before it."
 
 	local CHAIN_FILE="$BUILD_DIRECTORY/hxesp_worm_chain.txt"
 	local CHAIN_ARGUMENTS=()
