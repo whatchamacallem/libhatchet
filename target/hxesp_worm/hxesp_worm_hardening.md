@@ -66,7 +66,11 @@ never looks inside an archive. It checks only:
   at most `HXESP_WORM_STORE_MANIFEST_MAX` (1 MiB);
 - that an archive has exactly that size and SHA-256.
 
-An upload that fails a check is left uncommitted and the store goes on. So
+The checks run when the last data block arrives, before the device answers
+it, so a client whose upload fails a check gets a TFTP error in place of the
+last acknowledgement. A refused name, order or a full card gets a TFTP error on
+the write request. An upload that fails a check is left uncommitted and the
+store goes on. So
 every committed archive is the one its committed manifest names. The rest of
 the manifest is the client's list of what the archive holds. The device stores
 it and sends it back on request, so a client can see what a backup holds

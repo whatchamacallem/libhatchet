@@ -635,44 +635,51 @@ bool hxesp_worm_store::write(const void* bytes, size_t size) {
 	return true;
 }
 
-void hxesp_worm_store::close(bool complete) {
+bool hxesp_worm_store::end_(void) {
 	if(m_descriptor_ < 0) {
-		return;
+		return false;
 	}
 	// FatFs writes the directory entry and the last data when it closes.
 	const bool closed = ::close(m_descriptor_) == 0;
 	m_descriptor_ = -1;
-	if(m_writing_ && complete && closed && !m_write_failed_) {
-		hxesp_worm_sha256_digest file_hash;
-		m_file_hash_.finish(file_hash);
-		uint64_t archive_size = 0u;
-		hxesp_worm_sha256_digest archive_hash;
-		// An upload that does not check is left uncommitted, and the store
-		// goes on.
-		const bool upload_valid = m_kind_ == hxesp_worm_store_kind::manifest
-			? manifest_line_parse(m_manifest_line_.data(),
-				static_cast<size_t>(m_manifest_line_size_), archive_size, archive_hash)
-			: m_size_ == m_file_size_expected_ && digest_equal(file_hash, m_file_hash_expected_);
-		if(upload_valid) {
-			if(commit_(file_hash)) {
-				m_any_upload_ = true;
-				m_last_time_ = m_time_;
-				m_archive_expected_ = m_kind_ == hxesp_worm_store_kind::manifest;
-				if(m_archive_expected_) {
-					m_file_size_expected_ = archive_size;
-					m_file_hash_expected_ = archive_hash;
-					m_manifest_size_ = m_size_;
-					m_manifest_hash_ = file_hash;
-				}
-			}
-			else {
-				// The next record's number is in doubt.
-				m_writable_ = false;
-			}
-		}
-	}
 	m_writing_ = false;
 	publish_();
+	return closed;
+}
+
+bool hxesp_worm_store::finish(void) {
+	const bool writing = m_writing_;
+	if(!end_() || !writing || m_write_failed_) {
+		return false;
+	}
+	hxesp_worm_sha256_digest file_hash;
+	m_file_hash_.finish(file_hash);
+	uint64_t archive_size = 0u;
+	hxesp_worm_sha256_digest archive_hash;
+	const bool upload_valid = m_kind_ == hxesp_worm_store_kind::manifest
+		? manifest_line_parse(m_manifest_line_.data(), static_cast<size_t>(m_manifest_line_size_),
+			archive_size, archive_hash)
+		: m_size_ == m_file_size_expected_ && digest_equal(file_hash, m_file_hash_expected_);
+	if(!upload_valid) {
+		return false;
+	}
+	if(!commit_(file_hash)) {
+		// The next record's number is in doubt.
+		m_writable_ = false;
+		publish_();
+		return false;
+	}
+	m_any_upload_ = true;
+	m_last_time_ = m_time_;
+	m_archive_expected_ = m_kind_ == hxesp_worm_store_kind::manifest;
+	if(m_archive_expected_) {
+		m_file_size_expected_ = archive_size;
+		m_file_hash_expected_ = archive_hash;
+		m_manifest_size_ = m_size_;
+		m_manifest_hash_ = file_hash;
+	}
+	publish_();
+	return true;
 }
 
 bool hxesp_worm_store::commit_(const hxesp_worm_sha256_digest& file_hash) {

@@ -115,9 +115,22 @@ public:
 
 	~hxesp_worm_store() { close(false); }
 
-	// Ends the transfer. A write that is `complete_` is committed when it
-	// checks. Anything else stays as it is on the card, uncommitted.
-	void close(bool complete_);
+	// Ends the transfer. A write that is `complete_` is committed as finish
+	// does. Anything else stays as it is on the card, uncommitted.
+	void close(bool complete_) {
+		if(complete_) {
+			const bool committed = finish();
+			(void)committed;
+		}
+		else {
+			end_();
+		}
+	}
+
+	// Ends a write and commits it when it checks. Returns whether it was
+	// committed. An upload that does not check stays on the card, uncommitted,
+	// and the store goes on.
+	hxattr_nodiscard bool finish(void);
 
 	// Returns the chain of the last record, or 32 zero bytes before the first.
 	hxattr_nodiscard const hxesp_worm_sha256_digest& chain(void) const { return m_chain_; }
@@ -160,6 +173,8 @@ private:
 	void operator=(const hxesp_worm_store&) = delete;
 
 	bool commit_(const hxesp_worm_sha256_digest& file_hash_);
+	// Closes the open transfer. Returns whether the close succeeded.
+	bool end_(void);
 	bool manifest_hash_(void);
 	void publish_(void);
 	bool start_(void);

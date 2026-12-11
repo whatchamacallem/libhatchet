@@ -21,8 +21,6 @@ constexpr u16_t c_block_size = 512u;
 class hxesp_worm_file_transfer {
 public:
 	hxesp_worm_store* store = hxnull;
-	// Set by a write's last block, which is shorter than c_block_size.
-	bool finished = false;
 };
 
 hxesp_worm_file_transfer s_file_transfer;
@@ -45,18 +43,16 @@ void hxesp_worm_file_server_receive(void* receive_context, udp_pcb* receive_cont
 constexpr tftp_context c_file_server_callbacks = {
 	.open = [](const char* file_name, const char* transfer_mode, u8_t is_write) -> void* {
 		hxesp_worm_store& store = *s_file_transfer.store;
-		s_file_transfer.finished = false;
 		if(lwip_stricmp(transfer_mode, "octet") != 0
 				|| !(is_write != 0u ? store.open_write(file_name) : store.open_read(file_name))) {
 			return hxnil;
 		}
 		return &s_file_transfer;
 	},
-	// lwIP calls it after the last block, a timeout or an error.
+	// lwIP calls it after the last block, a timeout or an error. A write that
+	// was not finished by its last block stays uncommitted.
 	.close = [](void* transfer_handle) {
-		hxesp_worm_file_transfer& transfer
-			= *static_cast<hxesp_worm_file_transfer*>(transfer_handle);
-		transfer.store->close(transfer.finished);
+		static_cast<hxesp_worm_file_transfer*>(transfer_handle)->store->close(false);
 	},
 	.read = [](void* transfer_handle, void* block_bytes, int byte_count) {
 		return static_cast<hxesp_worm_file_transfer*>(transfer_handle)->store->read(block_bytes,
@@ -72,7 +68,12 @@ constexpr tftp_context c_file_server_callbacks = {
 				return -1;
 			}
 		}
-		transfer.finished = block_buffer->tot_len < c_block_size;
+		// The last block is shorter than c_block_size. Its write commits the
+		// upload, and a failure is an error the client gets in place of the
+		// block's acknowledgement.
+		if(block_buffer->tot_len < c_block_size && !transfer.store->finish()) {
+			return -1;
+		}
 		return 0;
 	},
 	// lwIP calls it without a null check.

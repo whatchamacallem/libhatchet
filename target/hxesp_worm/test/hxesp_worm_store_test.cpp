@@ -119,7 +119,7 @@ void upload_name(uint32_t time, const char* extension, char (&name)[16]) {
 }
 
 // Writes `size` bytes of `text` or of a pattern seeded by `seed` as `name`.
-// Returns whether the store committed it.
+// Returns whether finish reported it committed.
 bool store_put(hxesp_worm_store& store, const char* name, size_t size, uint8_t seed,
 		const char* text=hxnull) {
 	const uint32_t count_before = store.record_count();
@@ -141,8 +141,12 @@ bool store_put(hxesp_worm_store& store, const char* name, size_t size, uint8_t s
 		}
 		written += part;
 	}
-	store.close(result);
-	return store.record_count() == count_before + 1u;
+	// As the file server does: the last block's write finishes the upload, and
+	// lwIP's close after it changes nothing.
+	const bool committed = result && store.finish();
+	store.close(false);
+	EXPECT_EQ(store.record_count(), count_before + (committed ? 1u : 0u));
+	return committed;
 }
 
 // Returns the SHA-256 of the pattern as lowercase hex.
