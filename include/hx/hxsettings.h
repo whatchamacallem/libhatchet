@@ -112,6 +112,11 @@
 /// calling `_Exit`.
 #define hxattr_noreturn
 
+/// `hxattr_owner` - Marks a container class that owns its elements. Safe C++
+/// (`-fsafe-cxx`) then checks references into it the way it checks
+/// `std::vector`. Empty on other compilers.
+#define hxattr_owner
+
 /// `hxattr_printf` - Indicates to gcc that a function uses `printf`-style
 /// formatting so it can type-check the format string.
 #define hxattr_printf(...)
@@ -164,6 +169,7 @@
 #else
 #define hxattr_noreturn
 #endif
+#define hxattr_owner
 #define hxattr_printf(...)
 // #define hxattr_weak __declspec(selectany) is not used as MSVC treats all
 // library objects as weak.
@@ -173,6 +179,77 @@
 #define hxinline inline __forceinline
 #else
 #define hxinline inline
+#endif
+
+// -- Target settings for Safe C++ ---------------------------------------------
+// Clang with -fsafe-cxx (https://github.com/safe-c-project/safe-c). A copy of
+// the Clang section plus the attributes Safe C++ reads. Include libhatchet with
+// -isystem: its own code is trusted like the standard library, and the code
+// that uses its containers is checked.
+#elif defined __SAFE_CXX__
+
+// hxthreads.hpp should work in C++11 with pthread.h. _POSIX_THREADS is the
+// correct way to observe the -pthread compiler flag.
+#if !defined HX_USE_THREADS
+#if __has_include(<threads.h>)
+#define HX_USE_THREADS 11
+#elif defined _POSIX_THREADS
+#define HX_USE_THREADS 1
+#else
+#define HX_USE_THREADS 0
+#endif
+#endif
+
+#if !defined HX_USE_STD_LIB
+#define HX_USE_STD_LIB 1
+#elif !(HX_USE_STD_LIB) && !defined HX_SKIP_LIBCXX_CHECK && __has_include(<new>)
+#error Use -nostdinc++ to use the C headers instead of the C++ ones.
+#endif
+
+// HX_USE_SIGTRAP is not always defined like the other HX_USE_* macros.
+#if !defined HX_USE_SIGTRAP && defined __has_builtin && __has_builtin(__builtin_debugtrap)
+#define hxbreakpoint() (__builtin_debugtrap(),true)
+#else
+#define hxbreakpoint() (raise(SIGTRAP),true)
+#endif
+
+#define hxrestrict __restrict
+
+// hxattr_allocator - Collection of attributes for allocators.
+#define hxattr_allocator(...) \
+	__attribute__((returns_nonnull)) __attribute__((warn_unused_result))
+
+#define hxattr_assume(condition_) __builtin_assume(condition_)
+
+// __attribute__ is used instead of [[...]] because it works in an extern "C"
+// block.
+
+#define hxattr_cold __attribute__((cold))
+#if HX_USE_INLINING_ATTR
+#define hxattr_flatten __attribute__((flatten))
+#else
+#define hxattr_flatten
+#endif
+#if HX_USE_INLINING_ATTR
+#define hxattr_hot __attribute__((hot))
+#else
+#define hxattr_hot
+#endif
+#define hxattr_nodiscard __attribute__((warn_unused_result))
+#define hxattr_noexcept __attribute__((nothrow))
+#define hxattr_nonnull(...)__attribute__((nonnull(__VA_ARGS__)))
+#define hxattr_noinline __attribute__((noinline))
+#define hxattr_noreturn __attribute__((noreturn))
+#define hxattr_owner [[gsl::Owner]]
+#define hxattr_printf(pos_, start_) __attribute__((format(printf, pos_, start_)))
+#define hxattr_weak __attribute__((weak))
+
+#ifndef hxinline
+#if HX_USE_INLINING_ATTR
+#define hxinline inline __attribute__((always_inline))
+#else
+#define hxinline inline
+#endif
 #endif
 
 // -- Target settings for Clang and GCC ----------------------------------------
@@ -245,6 +322,7 @@
 #define hxattr_nonnull(...)__attribute__((nonnull(__VA_ARGS__)))
 #define hxattr_noinline __attribute__((noinline))
 #define hxattr_noreturn __attribute__((noreturn))
+#define hxattr_owner
 #define hxattr_printf(pos_, start_) __attribute__((format(printf, pos_, start_)))
 #define hxattr_weak __attribute__((weak))
 
