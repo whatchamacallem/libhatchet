@@ -138,6 +138,7 @@
         "libubsan",
         "libusb",
         "linuxmintd",
+        "localnet",
         "lpthread",
         "lpython",
         "lstdc",

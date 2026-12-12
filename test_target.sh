@@ -84,7 +84,7 @@ build_and_test_with_meson() {
 	ln -s "$PWD" build/project/subprojects/libhatchet
 
 	run_quietly meson setup build/meson build/project --buildtype=debug -Dc_args="$HX_C_FLAGS_" \
-		-Dcpp_args="$HX_CPP_FLAGS_" -Dcpp_link_args="$HX_LINK_FLAGS_" "$@"
+		-Dcpp_args="$HX_CPP_FLAGS_" -Dc_link_args="$HX_LINK_FLAGS_" -Dcpp_link_args="$HX_LINK_FLAGS_" "$@"
 	run_quietly ninja -v -C build/meson -j "$HX_JOBS_"
 
 	# The link lets the .vscode configuration debug it as build/hxtest.
@@ -118,7 +118,7 @@ test_meson() {
 
 test_esp() {
 	HX_STATUS_=0
-	target/test_esp.sh --gold $HX_VERBOSE_ || HX_STATUS_=$?
+	env -u POSIXLY_CORRECT target/test_esp.sh --gold $HX_VERBOSE_ || HX_STATUS_=$?
 	if [ "$HX_STATUS_" = 77 ]; then
 		echo "target/test_esp.sh skipped."
 	elif [ "$HX_STATUS_" != 0 ]; then

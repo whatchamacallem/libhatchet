@@ -13,6 +13,9 @@
 # The --sdks containers are given the name and saved password of the Wi-Fi
 # network Windows is using for target/test_esp.sh. They are in ~/wifi.sh.
 #
+# A mirrored session VM gets a rule that forwards usbipd-win to them. It lasts
+# until the VM stops.
+#
 # usage: test_msvc_wslc.ps1 [--verbose] [--clear-wslc | --clone-sdks <container-name> |
 #   --run <msvc|debian|mint|rocky|ubuntu>]
 #
@@ -115,6 +118,32 @@ function Get-ContainerBuild([string]$distribution, [bool]$verbose) {
 		" -l libhatchet.hash=$hash -t $tag $context)"
 }
 
+# Returns the address the containers reach usbipd-win (port 3240) at. A mirrored
+# session VM has Windows's addresses, so only its own 127.0.0.1 reaches Windows.
+# The VM redirects its docker0 address to that, which needs route_localnet. A NAT
+# VM reaches Windows at its default gateway. wslc merges the VM script's stderr
+# into its output.
+function Get-WindowsAddress([bool]$verbose) {
+	$script = @'
+exec 2>/dev/null
+port=3240
+reach() { timeout 3 bash -c "exec 3<>/dev/tcp/$1/$port" </dev/null; }
+bridge=$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1)
+gateway=$(ip -4 route show default | awk '{print $3; exit}')
+if reach 127.0.0.1 && [ -n "$bridge" ]; then
+	rule="PREROUTING -i docker0 -d $bridge -p tcp --dport $port -j DNAT --to-destination 127.0.0.1:$port"
+	sysctl -qw net.ipv4.conf.docker0.route_localnet=1 &&
+		{ iptables -t nat -C $rule || iptables -t nat -I $rule; } && echo $bridge
+elif ! ip link show loopback0 >/dev/null && reach $gateway; then
+	echo $gateway
+fi
+# PowerShell appends a carriage return.
+'@
+	if ($verbose) { Write-Host '+ wslc system session run sh -s' }
+	$script | wslc system session run sh -s |
+		ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\d+(\.\d+){3}$' } | Select-Object -Last 1
+}
+
 # The container settings shared by the test containers and --clone-sdks. Sets
 # $env:HX_WIFI_SCRIPT for the command they are used in.
 function Get-ContainerOptions([string]$distribution, [bool]$verbose) {
@@ -129,16 +158,13 @@ function Get-ContainerOptions([string]$distribution, [bool]$verbose) {
 	if ($distributions[$distribution].Options -ne '--sdks') { return $options }
 
 	# SYS_MODULE is for the image's entrypoint, which sets up USB/IP and drops it.
-	# The containers reach Windows at the WSL adapter's address, which the
-	# entrypoint names windows.
+	# The entrypoint names the address of usbipd-win windows.
 	$options += ' --cap-add SYS_MODULE'
-	if ($verbose) { Write-Host "+ Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'vEthernet (WSL*'" }
-	$windows = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'vEthernet (WSL*' `
-		-ErrorAction SilentlyContinue)[0].IPAddress
+	$windows = Get-WindowsAddress $verbose
 	if ($windows) {
 		$options += " -e HX_WINDOWS_IP=$windows"
 	} else {
-		Write-Host 'warning: The WSL adapter was not found. usbip will need the address of Windows.'
+		Write-Host 'warning: usbipd-win was not found. usbip will need the address of Windows.'
 	}
 
 	# cmd.exe expands the variable, so --verbose does not show the password.
