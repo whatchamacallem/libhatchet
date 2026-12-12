@@ -9,18 +9,20 @@
 
 idf_build_get_property(HXESP_SDK_PYTHON PYTHON)
 set(HXESP_SDK_EXPORTS_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/hxesp_sdk_exports.py")
+set(HXESP_SDK_EXPORTS_LIST "${CMAKE_CURRENT_LIST_DIR}/main/hxesp_sdk_exports.txt")
 set(HXESP_BOOT_IMAGE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/../hxesp_boot/server/hxesp_boot_image.py")
 
 # Each client compiles libhatchet with its own settings.
 file(GLOB HXESP_SDK_HATCHET_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_LIST_DIR}/../../src/*.cpp")
 
-# The MEMORY regions of the clients and a PROVIDE for each symbol of hxesp_sdk.
+# The MEMORY regions of the clients and a PROVIDE for each symbol of hxesp_sdk
+# that hxesp_sdk_exports.txt lists. A client can call nothing else.
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/hxesp_sdk.exports.ld"
 	COMMAND "${HXESP_SDK_PYTHON}" -I "${HXESP_SDK_EXPORTS_SCRIPT}" exports
 		--boot-size ${HXESP_SDK_BOOT_SIZE} "$<TARGET_FILE:hxesp_sdk.elf>"
-		"${CMAKE_BINARY_DIR}/hxesp_sdk.exports.ld"
-	DEPENDS hxesp_sdk.elf "${HXESP_SDK_EXPORTS_SCRIPT}"
+		"${HXESP_SDK_EXPORTS_LIST}" "${CMAKE_BINARY_DIR}/hxesp_sdk.exports.ld"
+	DEPENDS hxesp_sdk.elf "${HXESP_SDK_EXPORTS_SCRIPT}" "${HXESP_SDK_EXPORTS_LIST}"
 	VERBATIM)
 add_custom_target(hxesp_sdk_exports DEPENDS "${CMAKE_BINARY_DIR}/hxesp_sdk.exports.ld")
 
@@ -76,13 +78,13 @@ function(hxesp_sdk_client HXESP_SDK_CLIENT_NAME)
 		${HXESP_SDK_CLIENT_SCRIPTS})
 	# The global ldflags have -nostartfiles. A -T that the driver sees stops
 	# picolibc.specs from adding picolibc.ld. gp keeps hxesp_sdk's
-	# __global_pointer$, which is not exported. The check reports unresolved
-	# symbols.
+	# __global_pointer$, which is not exported. An unresolved symbol fails the
+	# link, because ld without --gc-sections would leave a call to it jumping to
+	# address 0 and drop it from the symbol table that the check reads.
 	list(TRANSFORM HXESP_SDK_CLIENT_SCRIPTS PREPEND "-T")
 	target_link_options(${HXESP_SDK_CLIENT_NAME}.elf PRIVATE -nostdlib ${HXESP_SDK_CLIENT_SCRIPTS}
 		-Wl,--gc-sections -Wl,--no-relax-gp -Wl,--no-warn-rwx-segments
-		"-Wl,-Map=${CMAKE_BINARY_DIR}/${HXESP_SDK_CLIENT_NAME}.map"
-		-Wl,--unresolved-symbols=ignore-all)
+		"-Wl,-Map=${CMAKE_BINARY_DIR}/${HXESP_SDK_CLIENT_NAME}.map")
 	# The whole archive, so every .init_array is linked.
 	target_link_libraries(${HXESP_SDK_CLIENT_NAME}.elf PRIVATE
 		-Wl,--whole-archive ${HXESP_SDK_CLIENT_NAME}_library -Wl,--no-whole-archive -lgcc)
