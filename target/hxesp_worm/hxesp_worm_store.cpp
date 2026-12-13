@@ -456,7 +456,7 @@ bool hxesp_worm_store::open_write(const char* name) {
 		return false;
 	}
 	uint64_t free_bytes = 0u;
-	if(!hxesp_sdk_card_free(&free_bytes) || free_bytes <= m_reserve_bytes_) {
+	if(!hxesp_sdk_card_free(&free_bytes) || free_bytes <= HXESP_WORM_STORE_RESERVE_BYTES) {
 		return false;
 	}
 	char path[c_path_size];
@@ -477,7 +477,7 @@ bool hxesp_worm_store::open_write(const char* name) {
 	m_kind_ = kind;
 	m_time_ = time;
 	m_size_ = 0u;
-	m_size_limit_ = free_bytes - m_reserve_bytes_;
+	m_size_limit_ = free_bytes - HXESP_WORM_STORE_RESERVE_BYTES;
 	m_file_hash_.reset();
 	return true;
 }

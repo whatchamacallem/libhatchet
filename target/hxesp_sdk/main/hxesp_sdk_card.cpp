@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: © 2017-2026 Adrian Johnston.
 // SPDX-License-Identifier: MIT
 // This file is licensed under the MIT license found in the LICENSE.md file.
-//
-// Without ESP_PLATFORM this builds for the host tests of hxesp_worm, with the
-// card's root as a directory, no mount and a free space the tests can replace.
 
 #include "hxesp_sdk_card.hpp"
 
@@ -14,13 +11,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#if defined ESP_PLATFORM
 #include "driver/sdspi_host.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
-#else
-#include <sys/statvfs.h>
-#endif
 
 namespace {
 
@@ -111,8 +104,6 @@ int hxesp_sdk_card_open(const char* name) {
 	return ::open(path, O_RDONLY);
 }
 
-#if defined ESP_PLATFORM
-
 bool hxesp_sdk_card_mount(int select_pin, int file_count) {
 	const sdmmc_host_t host_settings = SDSPI_HOST_DEFAULT();
 	sdspi_device_config_t device_settings = SDSPI_DEVICE_CONFIG_DEFAULT();
@@ -133,24 +124,5 @@ bool hxesp_sdk_card_free(uint64_t* free_bytes) {
 	uint64_t total_bytes = 0u;
 	return esp_vfs_fat_info(HXESP_SDK_CARD_ROOT, &total_bytes, free_bytes) == ESP_OK;
 }
-
-#else
-
-bool hxesp_sdk_card_mount(int, int) {
-	return true;
-}
-
-// Weak, so a test can give the store a free space that other processes on the
-// host do not change.
-__attribute__((weak)) bool hxesp_sdk_card_free(uint64_t* free_bytes) {
-	struct statvfs card_status;
-	if(::statvfs(HXESP_SDK_CARD_ROOT, &card_status) != 0) {
-		return false;
-	}
-	*free_bytes = static_cast<uint64_t>(card_status.f_bavail) * card_status.f_frsize;
-	return true;
-}
-
-#endif
 
 } // extern "C"

@@ -76,6 +76,7 @@ GOLD=0
 
 PORT=""
 USBIP_PORT=""
+USBIP_ERROR=""
 DEVICE_ADDRESS=""
 
 SERVER_PROCESS=""
@@ -148,9 +149,13 @@ find_port() {
 # seconds. The board is detached on exit because it is attached through this
 # container's network. Once the container is gone, opening the port hangs.
 attach_board() {
-	local BUS_IDENTIFIER
-	BUS_IDENTIFIER=$(usbip list -r windows 2>/dev/null |
-		sed -n "s/^[[:space:]]*\([0-9][0-9.-]*\): .*($USB_VENDOR:[0-9a-f]*)\$/\1/p" | head -n 1)
+	local BUS_IDENTIFIER LISTING
+	if ! LISTING=$(usbip list -r windows 2>&1); then
+		USBIP_ERROR=${LISTING##*$'\n'}
+		return 1
+	fi
+	BUS_IDENTIFIER=$(sed -n "s/^[[:space:]]*\([0-9][0-9.-]*\): .*($USB_VENDOR:[0-9a-f]*)\$/\1/p" <<<"$LISTING" |
+		head -n 1)
 	[[ -n "$BUS_IDENTIFIER" ]] || return 1
 	local ATTEMPT
 	for ATTEMPT in {1..6}; do
@@ -172,7 +177,7 @@ check_board() {
 	if [[ ! -f "$WIFI_FILE" ]]; then
 		skip_test "$WIFI_FILE is missing, so hxesp_worm has no Wi-Fi."
 	fi
-	find_port || attach_board || skip_test "No ESP32-C6 is connected."
+	find_port || attach_board || skip_test "No ESP32-C6 is connected${USBIP_ERROR:+ ($USBIP_ERROR)}."
 }
 
 # Writes the files of the flash arguments in file $1 that the board does not

@@ -31,7 +31,6 @@ HX_DIR_=$PWD
 HX_JOBS_="${HX_MAX_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 
 HX_GCC_=""
-HX_GXX_=""
 HX_M32_=""
 
 add_homebrew_path() {
@@ -44,10 +43,8 @@ add_homebrew_path() {
 
 select_compiler_commands() {
 	HX_GCC_=gcc
-	HX_GXX_=g++
 	if [ "$(uname -s)" = Darwin ]; then
 		HX_GCC_=$(basename "$(brew --prefix gcc)"/bin/gcc-[0-9]*)
-		HX_GXX_="g++-${HX_GCC_#gcc-}"
 	fi
 }
 

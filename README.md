@@ -156,12 +156,12 @@ compiler command line, such as whether the library is wrapped in a namespace.
 
 ## Tested Environments
 
-Almost every reasonable GCC and Clang warning flag should be safe to enable, and
-Clang-Tidy is in use. Every release is tested with `test_msvc.ps1` on Windows.
-It runs `hxtest` built with the latest installed Visual Studio in 32 and 64-bit
-debug and release configurations. The MSVC static analyzer is not being tested.
-It then runs `test_all.sh` against glibc and musl in containers using the
-default compilers of each distribution:
+Almost every reasonable GCC and Clang warning flag should be safe to enable,
+and Clang-Tidy is in use. Every release is tested with `test_msvc_wslc.ps1` on
+Windows. It runs `hxtest` built with the latest installed Visual Studio in 32
+and 64-bit debug and release configurations. The MSVC static analyzer is not
+being tested. It then runs `test_all.sh` against glibc and musl in containers
+using the default compilers of each distribution:
 
 | Distribution     |    GCC | Clang | 32-bit | 64-bit |
 | ---------------- | -----: | ----: | -----: | -----: |

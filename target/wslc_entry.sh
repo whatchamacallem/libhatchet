@@ -29,11 +29,19 @@ can_attach_devices() {
 		[ $((0x$(awk '/^CapEff:/ {print $2}' /proc/self/status) >> 16 & 1)) = 1 ]
 }
 
-# usbipd-win is reached as "windows".
+# usbipd-win is reached as "windows". wslc names the Windows host
+# host.wslc.internal (session.hostLoopback), and the name is looked up on every
+# start because a session VM's addresses do not outlive it.
 name_windows_address() {
-	if [ -n "${HX_WINDOWS_IP:-}" ] && ! grep -q '[[:space:]]windows$' /etc/hosts; then
-		printf '%s\twindows\n' "$HX_WINDOWS_IP" >>/etc/hosts
-	fi
+	local HX_ADDRESS_
+	HX_ADDRESS_=$(getent hosts host.wslc.internal | awk '{print $1; exit}')
+	[ -n "$HX_ADDRESS_" ] || return 0
+
+	# /etc/hosts is a bind mount that lasts as long as the container, so a
+	# stale line is replaced in place.
+	{ grep -v '[[:space:]]windows$' /etc/hosts || true; printf '%s\twindows\n' "$HX_ADDRESS_"; } >/run/hosts.windows
+	cat /run/hosts.windows >/etc/hosts
+	rm -f /run/hosts.windows
 }
 
 # The Wi-Fi network for target/test_esp.sh.

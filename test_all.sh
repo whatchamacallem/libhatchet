@@ -180,6 +180,7 @@ main() {
 	check_final_newlines
 	check_non_ascii_characters
 	check_control_characters
+	python3 tap_protocol/hxtap_consumer_test.py $HX_VERBOSE_
 
 	smoke_test_debug_build
 

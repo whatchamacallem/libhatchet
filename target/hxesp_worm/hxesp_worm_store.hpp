@@ -94,8 +94,7 @@ public:
 
 class hxesp_worm_store {
 public:
-	explicit hxesp_worm_store(uint64_t reserve_bytes_=HXESP_WORM_STORE_RESERVE_BYTES)
-		: m_reserve_bytes_(reserve_bytes_), m_name_('\0'), m_chain_(0u) { }
+	hxesp_worm_store() : m_name_('\0'), m_chain_(0u) { }
 
 	~hxesp_worm_store() { close(false); }
 
@@ -144,8 +143,6 @@ public:
 	// May be called on any task.
 	hxattr_nodiscard hxesp_worm_store_summary summary(void) const;
 
-	hxattr_nodiscard bool writable(void) const { return m_writable_; }
-
 	// Writes `size_` bytes after those already written. After a failure the
 	// transfer takes no more bytes and is not committed. Fails once the write
 	// would reach into the reserve.
@@ -160,8 +157,6 @@ private:
 	bool end_(void);
 	void publish_(void);
 	bool start_(void);
-
-	const uint64_t m_reserve_bytes_;
 
 	// The open transfer's descriptor, or -1.
 	int m_descriptor_ = -1;
