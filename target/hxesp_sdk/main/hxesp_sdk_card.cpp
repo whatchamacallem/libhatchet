@@ -13,9 +13,16 @@
 
 #include "driver/sdspi_host.h"
 #include "esp_vfs_fat.h"
+#include "ff.h"
 #include "sdmmc_cmd.h"
 
+// It uses the types of ff.h without including it.
+#include "diskio_sdmmc.h"
+
 namespace {
+
+// The mounted card, set once by hxesp_sdk_card_mount.
+sdmmc_card_t* s_card = nullptr;
 
 // The root, a '/', the name and its NUL.
 constexpr size_t c_hxesp_sdk_card_path_size
@@ -116,13 +123,32 @@ bool hxesp_sdk_card_mount(int select_pin, int file_count) {
 	mount_settings.format_if_mount_failed = false;
 
 	sdmmc_card_t* mounted_card = nullptr;
-	return esp_vfs_fat_sdspi_mount(HXESP_SDK_CARD_ROOT, &host_settings, &device_settings,
-		&mount_settings, &mounted_card) == ESP_OK;
+	if(esp_vfs_fat_sdspi_mount(HXESP_SDK_CARD_ROOT, &host_settings, &device_settings,
+			&mount_settings, &mounted_card) != ESP_OK) {
+		return false;
+	}
+	s_card = mounted_card;
+	return true;
 }
 
 bool hxesp_sdk_card_free(uint64_t* free_bytes) {
 	uint64_t total_bytes = 0u;
 	return esp_vfs_fat_info(HXESP_SDK_CARD_ROOT, &total_bytes, free_bytes) == ESP_OK;
+}
+
+bool hxesp_sdk_card_file_size_max(uint64_t* size_bytes) {
+	if(size_bytes == nullptr || s_card == nullptr) {
+		return false;
+	}
+	const char drive[] = { static_cast<char>('0' + ff_diskio_get_pdrv_card(s_card)), ':', '\0' };
+	FATFS* file_system = nullptr;
+	DWORD free_clusters = 0u;
+	if(f_getfree(drive, &free_clusters, &file_system) != FR_OK) {
+		return false;
+	}
+	// FAT keeps a file's size in 32 bits and exFAT in 64.
+	*size_bytes = file_system->fs_type == FS_EXFAT ? UINT64_MAX : 0xffffffffu;
+	return true;
 }
 
 } // extern "C"

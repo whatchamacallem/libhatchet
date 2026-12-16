@@ -35,6 +35,7 @@ esp_wifi_connect
 esp_wifi_init
 esp_wifi_set_config
 esp_wifi_set_mode
+esp_wifi_set_ps
 esp_wifi_sta_get_ap_info
 esp_wifi_sta_get_negotiated_phymode
 esp_wifi_start
@@ -49,6 +50,7 @@ gpio_reset_pin
 gpio_set_direction
 gpio_set_level
 hxesp_sdk_card_create
+hxesp_sdk_card_file_size_max
 hxesp_sdk_card_free
 hxesp_sdk_card_mkdir
 hxesp_sdk_card_mount
@@ -60,7 +62,6 @@ ip4_input
 ip4addr_aton
 ip_addr_any
 lwip_htonl
-lwip_htons
 lwip_stricmp
 malloc
 mem_calloc
@@ -75,12 +76,8 @@ netif_set_link_down
 netif_set_link_up
 netif_set_up
 pbuf_alloc
-pbuf_copy
 pbuf_copy_partial
 pbuf_free
-pbuf_memfind
-pbuf_realloc
-pbuf_remove_header
 pbuf_take
 qsort
 raise
@@ -95,13 +92,10 @@ strerror
 strlen
 sys_now
 sys_timeout
-sys_untimeout
 tcpip_callback_wait
 udp_bind
 udp_bind_netif
 udp_new
-udp_new_ip_type
-udp_pcbs
 udp_recv
 udp_remove
 udp_sendto

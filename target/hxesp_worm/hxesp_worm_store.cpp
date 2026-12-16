@@ -444,32 +444,50 @@ bool hxesp_worm_store::open_read(const char* name) {
 	return m_descriptor_ >= 0;
 }
 
-bool hxesp_worm_store::open_write(const char* name) {
+hxesp_worm_store_open hxesp_worm_store::open_write(const char* name, uint64_t size) {
+	if(m_descriptor_ >= 0) {
+		return hxesp_worm_store_open::busy;
+	}
+	if(!m_writable_) {
+		return hxesp_worm_store_open::read_only;
+	}
 	uint32_t time = 0u;
 	hxesp_worm_store_kind kind = hxesp_worm_store_kind::manifest;
-	if(m_descriptor_ >= 0 || !m_writable_ || !name_parse(name, time, kind)) {
-		return false;
+	if(!name_parse(name, time, kind)) {
+		return hxesp_worm_store_open::name;
 	}
 	// An archive comes only right after its own manifest.
 	if(kind == hxesp_worm_store_kind::archive
 			&& (!m_archive_expected_ || time != m_manifest_time_)) {
-		return false;
+		return hxesp_worm_store_open::order;
 	}
 	uint64_t free_bytes = 0u;
-	if(!hxesp_sdk_card_free(&free_bytes) || free_bytes <= HXESP_WORM_STORE_RESERVE_BYTES) {
-		return false;
+	uint64_t file_size_max = 0u;
+	if(!hxesp_sdk_card_free(&free_bytes) || !hxesp_sdk_card_file_size_max(&file_size_max)) {
+		return hxesp_worm_store_open::failed;
+	}
+	if(free_bytes <= HXESP_WORM_STORE_RESERVE_BYTES) {
+		return hxesp_worm_store_open::full;
+	}
+	uint64_t size_limit = free_bytes - HXESP_WORM_STORE_RESERVE_BYTES;
+	if(size_limit > file_size_max) {
+		size_limit = file_size_max;
+	}
+	// A size that does not fit is refused before the name is taken.
+	if(size != c_hxesp_worm_store_size_unknown && size > size_limit) {
+		return hxesp_worm_store_open::full;
 	}
 	char path[c_path_size];
 	upload_path(time, hxnull, path);
 	if(!folder_make(path)) {
-		return false;
+		return hxesp_worm_store_open::failed;
 	}
 	upload_path(time, name, path);
 	// O_EXCL is the check. A name that exists is refused before any byte of it
 	// can change.
 	m_descriptor_ = hxesp_sdk_card_create(path);
 	if(m_descriptor_ < 0) {
-		return false;
+		return errno == EEXIST ? hxesp_worm_store_open::exists : hxesp_worm_store_open::failed;
 	}
 	m_writing_ = true;
 	m_write_failed_ = false;
@@ -477,9 +495,10 @@ bool hxesp_worm_store::open_write(const char* name) {
 	m_kind_ = kind;
 	m_time_ = time;
 	m_size_ = 0u;
-	m_size_limit_ = free_bytes - HXESP_WORM_STORE_RESERVE_BYTES;
+	m_size_limit_ = size_limit;
 	m_file_hash_.reset();
-	return true;
+	m_hashed_size_ = 0u;
+	return hxesp_worm_store_open::opened;
 }
 
 int hxesp_worm_store::read(void* bytes, size_t size) {
@@ -489,15 +508,15 @@ int hxesp_worm_store::read(void* bytes, size_t size) {
 	return static_cast<int>(read_full(m_descriptor_, bytes, size));
 }
 
-bool hxesp_worm_store::write(const void* bytes, size_t size) {
+hxesp_worm_store_write hxesp_worm_store::write(const void* bytes, size_t size) {
 	if(m_descriptor_ < 0 || !m_writing_ || m_write_failed_) {
-		return false;
+		return hxesp_worm_store_write::failed;
 	}
 	// A failed write is never committed, because the bytes on the card are not
 	// the bytes hashed.
 	if(size > m_size_limit_ - m_size_) {
 		m_write_failed_ = true;
-		return false;
+		return hxesp_worm_store_write::full;
 	}
 	size_t written_size = 0u;
 	while(written_size < size) {
@@ -505,13 +524,17 @@ bool hxesp_worm_store::write(const void* bytes, size_t size) {
 			static_cast<const uint8_t*>(bytes) + written_size, size - written_size);
 		if(part_size <= 0) {
 			m_write_failed_ = true;
-			return false;
+			return hxesp_worm_store_write::failed;
 		}
 		written_size += static_cast<size_t>(part_size);
 	}
-	m_file_hash_.add(bytes, size);
 	m_size_ += size;
-	return true;
+	return hxesp_worm_store_write::written;
+}
+
+void hxesp_worm_store::hash(const void* bytes, size_t size) {
+	m_file_hash_.add(bytes, size);
+	m_hashed_size_ += size;
 }
 
 bool hxesp_worm_store::end_(void) {
@@ -528,7 +551,8 @@ bool hxesp_worm_store::end_(void) {
 
 bool hxesp_worm_store::finish(void) {
 	const bool writing = m_writing_;
-	if(!end_() || !writing || m_write_failed_) {
+	// The record commits the hash, so it covers every byte written.
+	if(!end_() || !writing || m_write_failed_ || m_hashed_size_ != m_size_) {
 		return false;
 	}
 	hxesp_worm_sha256_digest file_hash;

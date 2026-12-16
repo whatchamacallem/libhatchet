@@ -57,4 +57,9 @@ int hxesp_sdk_card_open(const char* name_);
 // Sets `free_bytes_` to the card's free space. Returns false on failure.
 bool hxesp_sdk_card_free(uint64_t* free_bytes_);
 
+// Sets `size_bytes_` to the size of the largest file the card's file system
+// holds: 4 GiB less one byte on FAT, and the most a uint64_t holds on exFAT.
+// Returns false on failure.
+bool hxesp_sdk_card_file_size_max(uint64_t* size_bytes_);
+
 } // extern "C"

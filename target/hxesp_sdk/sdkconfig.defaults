@@ -37,7 +37,8 @@ CONFIG_ESP_NETIF_BRIDGE_EN=y
 # Keeps the SDK's console on UART0, off the tty that carries TAP.
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
-# Curve25519 and the card's writes run on lwIP's thread.
+# Curve25519 runs on lwIP's thread. (The card's reads and writes run on the
+# file server's own card task, with its own stack.)
 CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=8192
 
 # wireguard-lwip does not build with IPv6.

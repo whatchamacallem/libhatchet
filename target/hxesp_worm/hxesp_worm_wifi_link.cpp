@@ -53,9 +53,12 @@ bool hxesp_worm_wifi_link::start(void) {
 	::memcpy(station_settings.sta.ssid, HXESP_WORM_WIFI_SSID, sizeof HXESP_WORM_WIFI_SSID - 1u);
 	::memcpy(station_settings.sta.password, HXESP_WORM_WIFI_PASSWORD,
 		sizeof HXESP_WORM_WIFI_PASSWORD - 1u);
+	// Modem sleep would have the access point hold the host's packets for the
+	// next beacon whenever the device dozes, as it does while the card is busy.
 	if(esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK
 			|| esp_wifi_set_config(WIFI_IF_STA, &station_settings) != ESP_OK
-			|| esp_wifi_start() != ESP_OK) {
+			|| esp_wifi_start() != ESP_OK
+			|| esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) {
 		return false;
 	}
 	return xSemaphoreTake(m_address_semaphore_, pdMS_TO_TICKS(c_wifi_link_wait_milliseconds))

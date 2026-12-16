@@ -91,8 +91,6 @@ hxesp_sdk_client(hxesp_worm MEMORY_REGION image
 		"${CMAKE_CURRENT_LIST_DIR}/../hxesp_boot/hxesp_sdk/hxesp_boot_port_freertos.cpp"
 		${HXESP_SDK_HATCHET_SOURCES} ${HXESP_WORM_WIREGUARD_SOURCES} ${HXESP_WORM_PQC_SOURCES}
 		"${HXESP_WORM_PQC_PORTS_DIRECTORY}/fips202_kyber.c"
-		# ESP-IDF's lwip component leaves out lwIP's TFTP server.
-		"$ENV{IDF_PATH}/components/lwip/lwip/src/apps/tftp/tftp.c"
 		"${HXESP_WORM_FONT_FILE}"
 	INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../tap_protocol"
 		"${wireguard_lwip_SOURCE_DIR}/src" "${HXESP_WORM_PQC_PORTS_DIRECTORY}"

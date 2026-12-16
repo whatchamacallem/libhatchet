@@ -76,10 +76,41 @@ constexpr hxsize_t c_hxesp_worm_store_record_name_size = 10;
 constexpr hxsize_t c_hxesp_worm_store_record_max = 13 + 8 + 1
 	+ c_hxesp_worm_store_name_length + 1 + 20 + 1 + 64 + 1 + 64 + 1;
 
+// The size open_write takes when the client gives none.
+constexpr uint64_t c_hxesp_worm_store_size_unknown = UINT64_MAX;
+
 // The kinds of file an upload's name gives.
 enum class hxesp_worm_store_kind : uint8_t {
 	manifest,
 	archive
+};
+
+// What open_write did.
+enum class hxesp_worm_store_open : uint8_t {
+	opened,
+	// A transfer is open.
+	busy,
+	// The store takes no writes.
+	read_only,
+	// The name is not an upload's.
+	name,
+	// An archive that does not come right after its manifest.
+	order,
+	// The name is taken, even by a file that was never finished.
+	exists,
+	// There is no room for the file's size, or no room at all past the reserve.
+	full,
+	// The card failed.
+	failed
+};
+
+// What write did.
+enum class hxesp_worm_store_write : uint8_t {
+	written,
+	// The write would reach into the reserve or past the largest file.
+	full,
+	// The card failed, or an earlier write did.
+	failed
 };
 
 // The store's state that another task may show.
@@ -96,22 +127,15 @@ class hxesp_worm_store {
 public:
 	hxesp_worm_store() : m_name_('\0'), m_chain_(0u) { }
 
-	~hxesp_worm_store() { close(false); }
+	~hxesp_worm_store() { close(); }
 
-	// Ends the transfer. A write that is `complete_` is committed as finish
-	// does. Anything else stays as it is on the card, uncommitted.
-	void close(bool complete_) {
-		if(complete_) {
-			const bool committed = finish();
-			(void)committed;
-		}
-		else {
-			end_();
-		}
-	}
+	// Ends the transfer. A write stays as it is on the card, uncommitted:
+	// finish commits one.
+	void close() { end_(); }
 
 	// Ends a write and commits it. Returns whether it was committed. A write
-	// that failed stays on the card, uncommitted, and the store goes on.
+	// that failed, or whose bytes were not all hashed, stays on the card,
+	// uncommitted, and the store goes on.
 	hxattr_nodiscard bool finish(void);
 
 	// Returns the chain of the last record, or 32 zero bytes before the first.
@@ -120,10 +144,19 @@ public:
 	// Opens upload or record `name_` to read. Fails while a transfer is open.
 	hxattr_nodiscard bool open_read(const char* name_);
 
-	// Creates upload `name_` to write. Fails while a transfer is open, when the
-	// store takes no writes, when the name is taken and when an archive does not
-	// come right after its manifest.
-	hxattr_nodiscard bool open_write(const char* name_);
+	// Creates upload `name_` to write `size_` bytes, or an unknown number with
+	// c_hxesp_worm_store_size_unknown. Fails while a transfer is open, when the
+	// store takes no writes, when the name is taken, when an archive does not
+	// come right after its manifest and when the size does not fit. Nothing is
+	// created when it fails.
+	hxattr_nodiscard hxesp_worm_store_open open_write(const char* name_,
+		uint64_t size_ = c_hxesp_worm_store_size_unknown);
+
+	// Adds `size_` bytes to the SHA-256 of the open write. They are the bytes
+	// write takes, in the same order, and its record commits their hash. It may
+	// run on another task at the same time as write, before or after the write
+	// of the same bytes, but not at the same time as any other call.
+	void hash(const void* bytes_, size_t size_);
 
 	// Parses an upload's name. Sets `time_` and `kind_` and returns true when
 	// `name_` is one.
@@ -143,10 +176,11 @@ public:
 	// May be called on any task.
 	hxattr_nodiscard hxesp_worm_store_summary summary(void) const;
 
-	// Writes `size_` bytes after those already written. After a failure the
-	// transfer takes no more bytes and is not committed. Fails once the write
-	// would reach into the reserve.
-	hxattr_nodiscard bool write(const void* bytes_, size_t size_);
+	// Writes `size_` bytes after those already written. Each is also given to
+	// hash. After a failure the transfer takes no more bytes and is not
+	// committed. Is full once the write would reach into the reserve or past the
+	// file system's largest file.
+	hxattr_nodiscard hxesp_worm_store_write write(const void* bytes_, size_t size_);
 
 private:
 	hxesp_worm_store(const hxesp_worm_store&) = delete;
@@ -161,7 +195,7 @@ private:
 	// The open transfer's descriptor, or -1.
 	int m_descriptor_ = -1;
 	bool m_writing_ = false;
-	// Set when a write fails. The transfer is then not committed.
+	// Set when a write fails or is full. The transfer is then not committed.
 	bool m_write_failed_ = false;
 	hxarray<char, c_hxesp_worm_store_name_length + 1> m_name_;
 	hxesp_worm_store_kind m_kind_ = hxesp_worm_store_kind::manifest;
@@ -169,7 +203,9 @@ private:
 	uint64_t m_size_ = 0u;
 	// The bytes the open write may use.
 	uint64_t m_size_limit_ = 0u;
+	// hash's own while a write is open.
 	hxesp_worm_sha256 m_file_hash_;
+	uint64_t m_hashed_size_ = 0u;
 
 	uint32_t m_next_index_ = 1u;
 	hxesp_worm_sha256_digest m_chain_;

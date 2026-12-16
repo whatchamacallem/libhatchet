@@ -11,10 +11,15 @@
 # --gold then writes hxesp_worm to the gold slot and tests it again with
 # hxesp_boot launching it from there.
 #
-# hxesp_worm joins the Wi-Fi network in ~/wifi.sh, which install_deb.sh
-# describes, and reports its address.
+# --slow also sends an archive in blocks of 8 bytes, whose numbers go past
+# 65535, and reads back every record and file on the card, not only the ones
+# since the last run. Each takes minutes.
 #
-# usage: target/test_esp.sh [--verbose] [--gold]
+# hxesp_worm joins the Wi-Fi network in ~/wifi.sh, which install_deb.sh
+# describes, and reports its address. The board is reset at the end, as a power
+# cycle would.
+#
+# usage: target/test_esp.sh [--verbose] [--gold] [--slow]
 
 trap 'trap "" INT PIPE TERM; pkill -P $$; wait; exit 1' INT PIPE TERM
 set -euo pipefail
@@ -41,6 +46,12 @@ WIFI_FILE="$HOME/wifi.sh"
 USB_VENDOR=303a
 
 TRANSFER_SIZES=(1 511 512 513 1536 4096 70000)
+
+# The archive that hxesp_worm_tftp.py puts and gets with the largest blocks and
+# a window, and the one --slow sends in blocks of 8 bytes, whose numbers go past
+# 65535.
+OPTIONS_SIZE=$((1024 * 1024))
+ROLLOVER_SIZE=$((65536 * 8 + 1000))
 
 # The tunnel's addresses and ports are hxesp_worm's defaults. The relay's port
 # is the host's to choose.
@@ -73,6 +84,7 @@ exchange_socket.settimeout(2.0)
 # Set by parse_arguments.
 VERBOSE=0
 GOLD=0
+SLOW=0
 
 PORT=""
 USBIP_PORT=""
@@ -88,8 +100,9 @@ parse_arguments() {
 		case "$1" in
 			--verbose) VERBOSE=1 ;;
 			--gold) GOLD=1 ;;
+			--slow) SLOW=1 ;;
 			*)
-				echo "usage_error: $0 [--verbose] [--gold]"
+				echo "usage_error: $0 [--verbose] [--gold] [--slow]"
 				exit 1
 				;;
 		esac
@@ -146,7 +159,7 @@ find_port() {
 
 # In a container, the board is shared by usbipd-win on the host "windows". When
 # Windows loses the board during an attach, hxesp_sdk reconnects it in about 15
-# seconds. The board is detached on exit because it is attached through this
+# seconds. leave_board detaches it, because it is attached through this
 # container's network. Once the container is gone, opening the port hangs.
 attach_board() {
 	local BUS_IDENTIFIER LISTING
@@ -161,7 +174,6 @@ attach_board() {
 	for ATTEMPT in {1..6}; do
 		if usbip attach -r windows -b "$BUS_IDENTIFIER"; then
 			USBIP_PORT=$(grep -l " $BUS_IDENTIFIER\$" /var/run/vhci_hcd/port* | sed "s/.*port//")
-			trap 'usbip detach -p "$USBIP_PORT" > /dev/null 2>&1' EXIT
 			break
 		fi
 		sleep 5
@@ -177,7 +189,31 @@ check_board() {
 	if [[ ! -f "$WIFI_FILE" ]]; then
 		skip_test "$WIFI_FILE is missing, so hxesp_worm has no Wi-Fi."
 	fi
-	find_port || attach_board || skip_test "No ESP32-C6 is connected${USBIP_ERROR:+ ($USBIP_ERROR)}."
+	if ! find_port && ! attach_board; then
+		[[ -n "$USBIP_PORT" ]] && usbip detach -p "$USBIP_PORT" > /dev/null 2>&1
+		skip_test "No ESP32-C6 is connected${USBIP_ERROR:+ ($USBIP_ERROR)}."
+	fi
+	trap leave_board EXIT
+}
+
+# Runs on exit once the board is found. Resets it as a power cycle does: with no
+# server, hxesp_boot launches its gold slot, whose hxesp_worm starts with the key
+# the PC host programmed it with, where a test left it with a key that only the
+# test has. A board that left USB while the port was closed is found again
+# first. Then detaches the board if attach_board attached it.
+leave_board() {
+	if [[ ! -e "$PORT" ]] && ! find_port; then
+		USBIP_PORT=""
+		attach_board || true
+	fi
+	if ! PYTHONPATH="target/hxesp_boot/server_usb" python -c 'import sys, hxesp_boot_tty
+hxesp_boot_tty.tty(sys.argv[1]).reset()' "$PORT" > /dev/null 2>&1; then
+		echo "warning: The board was not reset, and keeps the key of the test until it is" \
+			"turned off and on."
+	fi
+	if [[ -n "$USBIP_PORT" ]]; then
+		usbip detach -p "$USBIP_PORT" > /dev/null 2>&1
+	fi
 }
 
 # Writes the files of the flash arguments in file $1 that the board does not
@@ -191,9 +227,23 @@ flash_changes() (
 
 make_transfer_files() {
 	local TRANSFER_SIZE
-	for TRANSFER_SIZE in "${TRANSFER_SIZES[@]}"; do
+	for TRANSFER_SIZE in "${TRANSFER_SIZES[@]}" "$OPTIONS_SIZE" "$ROLLOVER_SIZE"; do
 		head -c "$TRANSFER_SIZE" /dev/urandom > "$WORK_DIRECTORY/source_$TRANSFER_SIZE.bin"
 	done
+}
+
+# Writes the JSON manifest of an archive of one member, file $2, to file $1.
+manifest_write() {
+	local SOURCE_SIZE SOURCE_HASH
+	SOURCE_SIZE=$(stat -c %s "$2")
+	SOURCE_HASH=$(sha256sum "$2" | cut -c 1-64)
+	{
+		printf '{\n "format": "hxesp_worm manifest 1",\n'
+		printf ' "archive": {"size": %s, "sha256": "%s"},\n' "$SOURCE_SIZE" "$SOURCE_HASH"
+		printf ' "entries": [\n  {"path": "%s", "type": "file", "size": %s,' \
+			"$(basename "$2")" "$SOURCE_SIZE"
+		printf ' "mode": "0644", "mtime": 0}\n ]\n}\n'
+	} > "$1"
 }
 
 # Resets the board and serves hxesp_worm to hxesp_boot. Passes on the output,
@@ -236,7 +286,7 @@ server_finish() {
 # here.
 enter_namespace() {
 	exec 3<>"/dev/udp/$DEVICE_ADDRESS/$TUNNEL_PORT"
-	INSIDE_NAMESPACE=1 unshare --user --map-root-user --net target/test_esp.sh
+	INSIDE_NAMESPACE=1 INSIDE_SLOW="$SLOW" unshare --user --map-root-user --net target/test_esp.sh
 }
 
 session_down() {
@@ -376,31 +426,28 @@ except TimeoutError:
 		"$FORGED_SIGNATURE_FILE"
 }
 
-# Runs in the namespace. Each upload is a manifest and then its archive, named
-# by a time no file has, so each run uses times from now on. hxesp_worm reads
-# neither file, so random bytes of each size stand in for an archive, with a
-# JSON manifest listing one file. tftp-hpa can exit with 0 after a failed
-# transfer, so cmp decides.
+# Runs in the namespace. Sets NAME_STEM to the name of the next upload: a time
+# no file has. Each run's uploads are named by the seconds from its start on,
+# fewer than a run takes.
+next_name_stem() {
+	NAME_STEM=$(printf '%08X' $((UPLOAD_TIME + UPLOAD_COUNT)))
+	UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
+}
+
+# Runs in the namespace. Each upload is a manifest and then its archive.
+# hxesp_worm reads neither file, so random bytes of each size stand in for an
+# archive, with a JSON manifest listing one file. tftp-hpa can exit with 0 after
+# a failed transfer, so cmp decides.
 session_transfer() {
-	# session_worm uses it too.
+	# session_worm names the first upload.
 	UPLOAD_TIME="$EPOCHSECONDS"
-	local FILE_INDEX=0
-	local TRANSFER_SIZE
+	UPLOAD_COUNT=0
+	local TRANSFER_SIZE NAME_STEM
 	for TRANSFER_SIZE in "${TRANSFER_SIZES[@]}"; do
 		local SOURCE_FILE="$WORK_DIRECTORY/source_$TRANSFER_SIZE.bin"
-		local NAME_STEM
-		NAME_STEM=$(printf '%08X' $((UPLOAD_TIME + FILE_INDEX)))
-		FILE_INDEX=$((FILE_INDEX + 1))
+		next_name_stem
 		local MANIFEST_FILE="$WORK_DIRECTORY/$NAME_STEM.TXT"
-		local SOURCE_HASH
-		SOURCE_HASH=$(sha256sum "$SOURCE_FILE" | cut -c 1-64)
-		{
-			printf '{\n "format": "hxesp_worm manifest 1",\n'
-			printf ' "archive": {"size": %s, "sha256": "%s"},\n' "$TRANSFER_SIZE" "$SOURCE_HASH"
-			printf ' "entries": [\n  {"path": "source_%s.bin", "type": "file", "size": %s,' \
-				"$TRANSFER_SIZE" "$TRANSFER_SIZE"
-			printf ' "mode": "0644", "mtime": 0}\n ]\n}\n'
-		} > "$MANIFEST_FILE"
+		manifest_write "$MANIFEST_FILE" "$SOURCE_FILE"
 		local LOCAL_FILE REMOTE_NAME
 		for LOCAL_FILE in "$MANIFEST_FILE" "$SOURCE_FILE"; do
 			REMOTE_NAME="$NAME_STEM.TXZ"
@@ -426,11 +473,62 @@ session_transfer() {
 	wg show hxesp_worm0
 }
 
+# Runs in the namespace. Puts file $2 as $3 with hxesp_worm_tftp.py and the
+# options after $3, gets it back the same way, and compares. $1 names it in
+# the log.
+options_transfer() {
+	local LABEL="$1" LOCAL_FILE="$2" REMOTE_NAME="$3"
+	shift 3
+	local RETURNED_FILE="$WORK_DIRECTORY/returned_$REMOTE_NAME"
+	rm -f "$RETURNED_FILE"
+	echo "Putting $LABEL ($(stat -c %s "$LOCAL_FILE") bytes) as $REMOTE_NAME with $*..."
+	python3 -I target/hxesp_worm/hxesp_worm_tftp.py "$@" put "$DEVICE_TUNNEL_ADDRESS" \
+		"$LOCAL_FILE" "$REMOTE_NAME"
+	python3 -I target/hxesp_worm/hxesp_worm_tftp.py "$@" get "$DEVICE_TUNNEL_ADDRESS" \
+		"$REMOTE_NAME" "$RETURNED_FILE"
+	if ! cmp "$LOCAL_FILE" "$RETURNED_FILE"; then
+		echo "error: $REMOTE_NAME did not come back the same." >&2
+		exit 1
+	fi
+	echo "$REMOTE_NAME came back the same."
+}
+
+# Runs in the namespace. hxesp_worm_tftp.py asks for the options the server
+# takes. A put whose tsize does not fit is refused before its name is taken.
+# An archive goes in the largest blocks with a window, and with --slow another
+# in blocks of 8 bytes, whose numbers go past 65535 and on from 0.
+session_options() {
+	local NAME_STEM MANIFEST_FILE SOURCE_FILE PUT_OUTPUT
+	next_name_stem
+	MANIFEST_FILE="$WORK_DIRECTORY/$NAME_STEM.TXT"
+	SOURCE_FILE="$WORK_DIRECTORY/source_$OPTIONS_SIZE.bin"
+	manifest_write "$MANIFEST_FILE" "$SOURCE_FILE"
+	if PUT_OUTPUT=$(python3 -I target/hxesp_worm/hxesp_worm_tftp.py --tsize $((1 << 60)) put \
+			"$DEVICE_TUNNEL_ADDRESS" "$MANIFEST_FILE" "$NAME_STEM.TXT" 2>&1) \
+			|| [[ "$PUT_OUTPUT" != *"ERROR 3 "* ]]; then
+		echo "error: hxesp_worm did not refuse a tsize that does not fit: $PUT_OUTPUT" >&2
+		exit 1
+	fi
+	echo "hxesp_worm refused a tsize that does not fit."
+	options_transfer "its manifest" "$MANIFEST_FILE" "$NAME_STEM.TXT"
+	options_transfer "an archive" "$SOURCE_FILE" "$NAME_STEM.TXZ"
+
+	if ((SLOW == 1)); then
+		next_name_stem
+		MANIFEST_FILE="$WORK_DIRECTORY/$NAME_STEM.TXT"
+		SOURCE_FILE="$WORK_DIRECTORY/source_$ROLLOVER_SIZE.bin"
+		manifest_write "$MANIFEST_FILE" "$SOURCE_FILE"
+		options_transfer "its manifest" "$MANIFEST_FILE" "$NAME_STEM.TXT"
+		options_transfer "an archive" "$SOURCE_FILE" "$NAME_STEM.TXZ" --blksize 8
+	fi
+}
+
 # Runs in the namespace. A put over an upload or a commit record changes
 # nothing, an archive with no manifest before it is refused, and datagrams too
 # short for a TFTP header are dropped without harm. Then
-# hxesp_worm_verify.py reads every record and file back and checks them, and
-# that the chain of the last run is still one of the records' chains. Delete
+# hxesp_worm_verify.py reads back the records since the last run and their
+# files and checks them, and that the last run's last record still has its
+# chain. With --slow it reads every record and file. Delete
 # build/esp32c6/hxesp_worm_chain.txt after changing cards.
 session_worm() {
 	local FIRST_NAME
@@ -450,8 +548,9 @@ session_worm() {
 		fi
 		echo "A put over $TARGET_NAME changed nothing."
 	done
-	local LONE_NAME
-	LONE_NAME="$(printf '%08X' $((UPLOAD_TIME + 100))).TXZ"
+	local NAME_STEM
+	next_name_stem
+	local LONE_NAME="$NAME_STEM.TXZ"
 	rm -f "$RETURNED_FILE"
 	tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c put "$OTHER_FILE" "$LONE_NAME" || true
 	tftp -m binary "$DEVICE_TUNNEL_ADDRESS" -c get "$LONE_NAME" "$RETURNED_FILE" || true
@@ -473,16 +572,23 @@ session_worm() {
 	fi
 	echo "hxesp_worm served after short datagrams."
 
+	# The file holds the index and chain of the last run's last record.
 	local CHAIN_FILE="$BUILD_DIRECTORY/hxesp_worm_chain.txt"
-	local CHAIN_ARGUMENTS=()
+	local VERIFY_ARGUMENTS=(--tftp "$DEVICE_TUNNEL_ADDRESS")
+	local LAST_INDEX LAST_CHAIN
 	if [[ -s "$CHAIN_FILE" ]]; then
-		CHAIN_ARGUMENTS=(--chain "$(<"$CHAIN_FILE")")
+		read -r LAST_INDEX LAST_CHAIN < "$CHAIN_FILE"
+		if ((SLOW == 1)); then
+			VERIFY_ARGUMENTS+=(--chain "$LAST_CHAIN")
+		else
+			VERIFY_ARGUMENTS+=(--after "$LAST_INDEX:$LAST_CHAIN")
+		fi
 	fi
 	local VERIFY_OUTPUT
-	VERIFY_OUTPUT=$(python3 -I target/hxesp_worm/hxesp_worm_verify.py "${CHAIN_ARGUMENTS[@]}" \
-		--tftp "$DEVICE_TUNNEL_ADDRESS")
+	VERIFY_OUTPUT=$(python3 -I target/hxesp_worm/hxesp_worm_verify.py "${VERIFY_ARGUMENTS[@]}")
 	echo "$VERIFY_OUTPUT"
-	sed -n 's/^records [0-9]* chain \([0-9a-f]\{64\}\)$/\1/p' <<< "$VERIFY_OUTPUT" > "$CHAIN_FILE"
+	sed -n 's/^records \([0-9]*\) chain \([0-9a-f]\{64\}\)$/\1 \2/p' <<< "$VERIFY_OUTPUT" \
+		> "$CHAIN_FILE"
 }
 
 # Runs in the namespace. hxesp_worm starts with the key the PC host programmed
@@ -494,6 +600,7 @@ session_main() {
 	session_peer_add "$KEY_DIRECTORY/preshared.key"
 	session_preshared_key
 	session_transfer
+	session_options
 	session_worm
 	local WRONG_KEY_FILE="$WORK_DIRECTORY/wrong.key"
 	wg genpsk > "$WRONG_KEY_FILE"
@@ -521,6 +628,7 @@ test_worm() (
 
 main() {
 	if [[ -n "${INSIDE_NAMESPACE:-}" ]]; then
+		SLOW="$INSIDE_SLOW"
 		session_main
 		return
 	fi
